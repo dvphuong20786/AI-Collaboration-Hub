@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -69,7 +70,10 @@ public class MainActivity extends Activity {
         status.setTextColor(Color.rgb(91, 107, 124));
         status.setPadding(0, dp(18), 0, 0);
         content.addView(status);
-        setContentView(content);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content);
+        setContentView(scroll);
         updateOverlayStatus();
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -109,8 +113,13 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 34) {
                 // Dịch đè cần tọa độ toàn màn hình, tránh chọn riêng một app
                 // khiến tọa độ OCR không khớp vị trí trên màn hình game.
-                captureIntent = manager.createScreenCaptureIntent(
-                        MediaProjectionConfig.createConfigForDefaultDisplay());
+                try {
+                    captureIntent = manager.createScreenCaptureIntent(
+                            MediaProjectionConfig.createConfigForDefaultDisplay());
+                } catch (RuntimeException unsupported) {
+                    // Một số ROM tuỳ biến có thể không hỗ trợ cấu hình này.
+                    captureIntent = manager.createScreenCaptureIntent();
+                }
             } else {
                 captureIntent = manager.createScreenCaptureIntent();
             }

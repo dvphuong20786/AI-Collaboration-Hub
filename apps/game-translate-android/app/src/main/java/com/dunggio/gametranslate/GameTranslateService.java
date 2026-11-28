@@ -26,6 +26,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
@@ -49,6 +50,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,6 +82,8 @@ public class GameTranslateService extends Service {
     private static final int MAX_LINES = 12;
     private static final int MAX_IN_FLIGHT = 4;
     private static final int MAX_CACHED_LINES = 300;
+    private static final long TRANSLATE_TIMEOUT_MS = 16000;
+    private static final long TRANSLATE_RETRY_DELAY_MS = 12000;
     private static final Pattern HAS_ENGLISH =
             Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
 
@@ -97,6 +101,14 @@ public class GameTranslateService extends Service {
                 }
             };
     private final Set<String> inFlightTranslations = new HashSet<>();
+    private final Map<String, Runnable> translationTimeouts = new HashMap<>();
+    private final Map<String, Long> translationRetryAt =
+            new LinkedHashMap<String, Long>(100, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                    return size() > 100;
+                }
+            };
     private final List<RecognizedLine> currentLines = new ArrayList<>();
     private final Runnable scanRunnable = this::beginScan;
 
@@ -121,6 +133,7 @@ public class GameTranslateService extends Service {
     private int frameId;
     private int consecutiveOcrErrors;
     private int consecutiveTranslateErrors;
+    private String lastOverlaySignature;
 
     private static final class RecognizedLine {
         final String original;
@@ -206,21 +219,27 @@ public class GameTranslateService extends Service {
         }
 
         updateNotification("Đang chuẩn bị mô hình dịch (lần đầu cần Wi-Fi)...");
-        translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
-                .addOnSuccessListener(ignored -> {
-                    if (!running) return;
-                    modelsReady = true;
-                    updateNotification("Đang dịch chữ trong game — nhấn Dừng để tắt");
-                    handler.post(scanRunnable);
-                })
-                .addOnFailureListener(error -> {
-                    Log.e(TAG, "Không tải được mô hình dịch", error);
-                    if (running) {
-                        rememberError("Tải mô hình dịch thất bại. Kiểm tra Wi-Fi và thử lại.");
-                        updateNotification("Lỗi tải mô hình dịch. Kiểm tra Wi-Fi rồi thử lại.");
-                        stopSelf();
-                    }
-                });
+        try {
+            translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
+                    .addOnSuccessListener(ignored -> {
+                        if (!running) return;
+                        modelsReady = true;
+                        updateNotification("Đang dịch chữ trong game — nhấn Dừng để tắt");
+                        handler.post(scanRunnable);
+                    })
+                    .addOnFailureListener(error -> {
+                        Log.e(TAG, "Không tải được mô hình dịch", error);
+                        if (running) {
+                            rememberError("Tải mô hình dịch thất bại. Kiểm tra Wi-Fi và thử lại.");
+                            updateNotification("Lỗi tải mô hình dịch. Kiểm tra Wi-Fi rồi thử lại.");
+                            stopSelf();
+                        }
+                    });
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Không khởi tạo được lượt tải mô hình dịch", error);
+            rememberError("Không khởi tạo được mô hình dịch trên thiết bị.");
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 
@@ -311,6 +330,7 @@ public class GameTranslateService extends Service {
             overlayHeight = metrics.heightPixels;
             currentLines.clear();
             overlayRoot.removeAllViews();
+            lastOverlaySignature = null;
             windowManager.updateViewLayout(
                     overlayRoot, overlayParams(overlayWidth, overlayHeight));
         }
@@ -468,7 +488,7 @@ public class GameTranslateService extends Service {
                         bitmap.recycle();
                         finishScan(scanId);
                     });
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | OutOfMemoryError error) {
             bitmap.recycle();
             reportOcrError(error);
             finishScan(scanId);
@@ -477,7 +497,9 @@ public class GameTranslateService extends Service {
 
     private void reportOcrError(Throwable error) {
         Log.w(TAG, "Lỗi OCR/chụp màn hình", error);
-        if (running && ++consecutiveOcrErrors >= 3) {
+        if (running && ++consecutiveOcrErrors == 3) {
+            currentLines.clear();
+            refreshOverlay();
             rememberError("OCR liên tục gặp lỗi. Khởi động lại và xem quyền chụp màn hình.");
             updateNotification("OCR gặp lỗi. Mở lại ứng dụng để xem log/khởi động lại.");
         }
@@ -513,8 +535,10 @@ public class GameTranslateService extends Service {
 
         for (RecognizedLine line : currentLines) {
             String original = line.original;
+            Long retryAt = translationRetryAt.get(original);
             if (translationCache.containsKey(original) ||
                     inFlightTranslations.contains(original) ||
+                    (retryAt != null && SystemClock.elapsedRealtime() < retryAt) ||
                     inFlightTranslations.size() >= MAX_IN_FLIGHT) continue;
             requestTranslation(original);
         }
@@ -522,26 +546,57 @@ public class GameTranslateService extends Service {
 
     private void requestTranslation(String original) {
         inFlightTranslations.add(original);
+        Runnable timeout = new Runnable() {
+            @Override
+            public void run() {
+                if (translationTimeouts.get(original) != this) return;
+                releaseTranslationRequest(original, this);
+                translationRetryAt.put(original,
+                        SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
+                // Không ghi nội dung OCR thực tế vào log vì có thể là dữ liệu cá nhân.
+                Log.w(TAG, "Dịch quá thời gian (độ dài " + original.length() + ")");
+                if (running && ++consecutiveTranslateErrors == 3) {
+                    rememberError("Mô hình dịch phản hồi quá chậm. Hãy thử khởi động lại.");
+                    updateNotification("Dịch quá chậm; app tạm giảm số yêu cầu dịch.");
+                }
+            }
+        };
+        translationTimeouts.put(original, timeout);
+        handler.postDelayed(timeout, TRANSLATE_TIMEOUT_MS);
         try {
             translator.translate(original)
                     .addOnSuccessListener(value -> {
                         if (!running || value == null || value.trim().isEmpty()) return;
                         consecutiveTranslateErrors = 0;
+                        translationRetryAt.remove(original);
                         translationCache.put(original, value.trim());
                         if (containsCurrentLine(original)) refreshOverlay();
                     })
                     .addOnFailureListener(error -> {
-                        Log.w(TAG, "Không dịch được: " + original, error);
-                        if (running && ++consecutiveTranslateErrors >= 3) {
+                        Log.w(TAG, "Không dịch được một dòng (độ dài " +
+                                original.length() + ")", error);
+                        translationRetryAt.put(original,
+                                SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
+                        if (running && ++consecutiveTranslateErrors == 3) {
                             rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
                             updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
                         }
                     })
-                    .addOnCompleteListener(task -> inFlightTranslations.remove(original));
+                    .addOnCompleteListener(task -> releaseTranslationRequest(original, timeout));
         } catch (RuntimeException error) {
-            inFlightTranslations.remove(original);
+            releaseTranslationRequest(original, timeout);
+            translationRetryAt.put(original,
+                    SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
             Log.w(TAG, "Lỗi gọi ML Kit Translation", error);
         }
+    }
+
+    private void releaseTranslationRequest(String original, Runnable timeout) {
+        // Task cũ về muộn không được xóa trạng thái Task mới cùng nội dung.
+        if (translationTimeouts.get(original) != timeout) return;
+        handler.removeCallbacks(timeout);
+        translationTimeouts.remove(original);
+        inFlightTranslations.remove(original);
     }
 
     private boolean containsCurrentLine(String original) {
@@ -553,6 +608,16 @@ public class GameTranslateService extends Service {
 
     private void refreshOverlay() {
         if (overlayRoot == null) return;
+        StringBuilder signature = new StringBuilder();
+        for (RecognizedLine line : currentLines) {
+            String translation = translationCache.get(line.original);
+            if (translation == null) continue;
+            signature.append(line.bounds.flattenToString()).append(':')
+                    .append(translation.length()).append(':').append(translation).append('|');
+        }
+        String nextSignature = signature.toString();
+        if (nextSignature.equals(lastOverlaySignature)) return;
+        lastOverlaySignature = nextSignature;
         overlayRoot.removeAllViews();
         List<Rect> occupied = new ArrayList<>();
         for (RecognizedLine line : currentLines) {
@@ -613,7 +678,8 @@ public class GameTranslateService extends Service {
         scanInProgress = false;
         if (!running || !modelsReady) return;
         handler.removeCallbacks(scanRunnable);
-        handler.postDelayed(scanRunnable, SCAN_INTERVAL_MS);
+        long waitMs = consecutiveOcrErrors >= 3 ? 6000 : SCAN_INTERVAL_MS;
+        handler.postDelayed(scanRunnable, waitMs);
     }
 
     private int dp(float value) {
@@ -632,6 +698,11 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(scanRunnable);
         if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
         imageWorker.shutdownNow();
+        for (Runnable timeout : translationTimeouts.values()) {
+            handler.removeCallbacks(timeout);
+        }
+        translationTimeouts.clear();
+        inFlightTranslations.clear();
         if (overlayRoot != null) {
             try {
                 windowManager.removeView(overlayRoot);

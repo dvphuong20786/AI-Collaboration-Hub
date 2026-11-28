@@ -17,15 +17,25 @@ echo.
 rem Gradle 8.9 chay duoc voi JDK 17 den 22 (JDK 23 can Gradle moi hon).
 set "JAVAC_BIN="
 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" set "JAVAC_BIN=%JAVA_HOME%\bin\javac.exe"
-if not defined JAVAC_BIN if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe" set "JAVAC_BIN=%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe"
-if not defined JAVAC_BIN for /f "delims=" %%J in ('where javac 2^>nul') do if not defined JAVAC_BIN set "JAVAC_BIN=%%J"
-if not defined JAVAC_BIN (
-    echo [LOI] Khong tim thay JDK. Hay cai Android Studio co JDK 17 tro len.
-    goto :that_bai
+if defined JAVAC_BIN (
+    call :kiem_tra_java
+    if not errorlevel 1 goto :da_co_java
 )
-for %%J in ("%JAVAC_BIN%") do for %%D in ("%%~dpJ..") do set "JAVA_HOME=%%~fD"
-powershell -NoProfile -Command "$raw=(& $env:JAVAC_BIN -version 2>&1 | Out-String).Trim(); if ($raw -notmatch 'javac\s+(\d+)') { Write-Host '[LOI] Khong xac dinh duoc phien ban JDK'; exit 1 }; $major=[int]$Matches[1]; Write-Host ('[INFO] '+$raw); if ($major -lt 17 -or $major -gt 22) { Write-Host '[LOI] Gradle 8.9 can JDK trong khoang 17 den 22; khuyen dung JDK 17'; exit 1 }"
-if errorlevel 1 goto :that_bai
+if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe" (
+    set "JAVAC_BIN=%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe"
+    call :kiem_tra_java
+    if not errorlevel 1 goto :da_co_java
+)
+set "JAVAC_BIN="
+for /f "delims=" %%J in ('where javac 2^>nul') do if not defined JAVAC_BIN set "JAVAC_BIN=%%J"
+if defined JAVAC_BIN (
+    call :kiem_tra_java
+    if not errorlevel 1 goto :da_co_java
+)
+echo [LOI] Khong tim thay JDK phu hop. Can JDK 17 den 22 (khuyen JDK 17).
+goto :that_bai
+
+:da_co_java
 echo [OK] JAVA_HOME: %JAVA_HOME%
 
 rem SDK mặc định của Android Studio trên Windows nằm trong LocalAppData.
@@ -116,3 +126,10 @@ echo Chua tao duoc APK. Chua co tep APK thanh cong nao duoc xac nhan.
 popd
 pause
 exit /b 1
+
+:kiem_tra_java
+if not defined JAVAC_BIN exit /b 1
+powershell -NoProfile -Command "$raw=(& $env:JAVAC_BIN -version 2>&1 | Out-String).Trim(); if ($raw -notmatch 'javac\s+(\d+)') { exit 1 }; $major=[int]$Matches[1]; Write-Host ('[INFO] Thu '+$raw); if ($major -lt 17 -or $major -gt 22) { exit 1 }"
+if errorlevel 1 exit /b 1
+for %%J in ("%JAVAC_BIN%") do for %%D in ("%%~dpJ..") do set "JAVA_HOME=%%~fD"
+exit /b 0
