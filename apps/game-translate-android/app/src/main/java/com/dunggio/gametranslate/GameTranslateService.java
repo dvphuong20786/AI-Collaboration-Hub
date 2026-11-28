@@ -29,6 +29,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -143,6 +144,7 @@ public class GameTranslateService extends Service {
     private SharedPreferences translationPreferences;
     private SharedPreferences.OnSharedPreferenceChangeListener textScaleListener;
     private boolean manualRefreshQueued;
+    private boolean revealAfterManualRefresh;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
@@ -400,7 +402,8 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(lichThuLaiDich);
         translationRetryAt.clear();
         soLanDaThuDich.clear();
-        // Dịch và Ẩn/Hiện độc lập: quét lại không tự bật chữ đang được ẩn.
+        // Dang an: van chup anh sach truoc, chi hien ban dich sau OCR moi.
+        if (!labelsVisible) revealAfterManualRefresh = true;
         if (scanInProgress) {
             manualRefreshQueued = true;
             return;
@@ -411,6 +414,8 @@ public class GameTranslateService extends Service {
 
     private void toggleLabelsVisibility() {
         if (!running || isCaptionMode()) return;
+        // Lua chon truc tiep cua nguoi dung uu tien hon y dinh tu hien sau quet.
+        revealAfterManualRefresh = false;
         setLabelsVisible(!labelsVisible);
     }
 
@@ -450,6 +455,7 @@ public class GameTranslateService extends Service {
             frameId++;
             scanInProgress = false;
             manualRefreshQueued = false;
+            revealAfterManualRefresh = false;
             if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
             pendingCapture = null;
             overlayWidth = metrics.widthPixels;
@@ -775,6 +781,13 @@ public class GameTranslateService extends Service {
         }
         refreshOverlay();
 
+        // Khi bam Dich luc dang An, khong hien nhan cu truoc capture.
+        // OCR da cap nhat vi tri moi xong thi bat nhan va doi nut thanh An.
+        if (revealAfterManualRefresh && !manualRefreshQueued) {
+            revealAfterManualRefresh = false;
+            setLabelsVisible(true);
+        }
+
         requestPendingTranslations();
     }
 
@@ -930,8 +943,9 @@ public class GameTranslateService extends Service {
                 background.setCornerRadius(dp(3));
                 label.setBackground(background);
             }
-            label.setMaxLines(Math.min(18, Math.max(4, line.sourceLineCount + 4)));
-            label.setEllipsize(TextUtils.TruncateAt.END);
+            // Khong rut gon giua cau: chi hien nhan khi tat ca dong du cho.
+            label.setMaxLines(Integer.MAX_VALUE);
+            label.setEllipsize(null);
             if (!translated.contentEquals(label.getText())) label.setText(translated);
             float sourceSp = line.sourceLineHeight /
                     getResources().getDisplayMetrics().scaledDensity * 0.86f;
@@ -944,10 +958,6 @@ public class GameTranslateService extends Service {
             int y = Math.max(0, Math.min(contentHeight - 1,
                     line.bounds.top - windowOrigin[1]));
             int maxHeight = Math.max(1, contentHeight - y);
-            if (line.sourceLineCount > 1) {
-                maxHeight = Math.min(maxHeight,
-                        Math.max(dp(28), line.bounds.height() + dp(18)));
-            }
             // Khong keo hop doan van xuong de mat doan goc phia duoi.
             for (RecognizedLine other : currentLines) {
                 if (other == line || other.bounds.top <= line.bounds.top ||
@@ -959,7 +969,7 @@ public class GameTranslateService extends Service {
             int availableWidth = Math.max(1, contentWidth - x - dp(2));
             int wantedWidth = Math.max(dp(72),
                     Math.round(line.bounds.width() *
-                            (line.sourceLineCount > 1 ? 1.03f : 1.15f)) + dp(6));
+                            (line.sourceLineCount > 1 ? 1.45f : 1.25f)) + dp(6));
             // Khong de van ban mot la bai tran sang cot la bai ke ben.
             for (RecognizedLine other : currentLines) {
                 if (other == line) continue;
@@ -983,7 +993,16 @@ public class GameTranslateService extends Service {
                 label.measure(
                         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
                         View.MeasureSpec.makeMeasureSpec(
-                                Math.max(1, contentHeight - y), View.MeasureSpec.AT_MOST));
+                                maxHeight, View.MeasureSpec.AT_MOST));
+                Layout layout = label.getLayout();
+                if (layout == null || layout.getLineCount() == 0 ||
+                        layout.getLineEnd(layout.getLineCount() - 1) < translated.length() ||
+                        layout.getHeight() + label.getCompoundPaddingTop() +
+                                label.getCompoundPaddingBottom() > maxHeight) {
+                    // Neu khong the doc tron cau thi khong ve phan bi cat.
+                    // Ban dich day du van co trong bang ⚙.
+                    continue;
+                }
                 Rect proposed = new Rect(x, y,
                         x + label.getMeasuredWidth(), y + label.getMeasuredHeight());
                 boolean crowded = false;
@@ -1097,6 +1116,9 @@ public class GameTranslateService extends Service {
             if (manualRefreshQueued) {
                 manualRefreshQueued = false;
                 handler.post(scanRunnable);
+            } else {
+                // Quet loi/rong khong duoc tu bat chu cu o lan quet khac.
+                revealAfterManualRefresh = false;
             }
             return;
         }

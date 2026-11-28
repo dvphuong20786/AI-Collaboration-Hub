@@ -87,6 +87,33 @@ public class OcrParagraphGrouperTest {
                 new OcrParagraphGrouper.Line("Attack", 120, 324, 190, 344));
         check(OcrParagraphGrouper.group(separateHeadings, 40, 12).size() == 2,
                 "Two short centered headings must remain separate");
+
+        // Anh phan hoi: card Secret/Attack co nhieu cau tac dung ngan,
+        // khong tach moi dong thanh mot hop dich qua thap va bi cat chu.
+        List<OcrParagraphGrouper.Line> smallCard = Arrays.asList(
+                new OcrParagraphGrouper.Line("Bloodthirst Slash", 100, 100, 244, 117),
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 124, 230, 141),
+                new OcrParagraphGrouper.Line("Each Heretic heals.", 100, 144, 244, 161),
+                new OcrParagraphGrouper.Line("Restore 12 HP.", 100, 164, 205, 181));
+        List<OcrParagraphGrouper.Line> groupedSmallCard =
+                OcrParagraphGrouper.group(smallCard, 40, 12);
+        check(groupedSmallCard.size() == 2,
+                "Keep card title separate while grouping short effect sentences");
+        check(groupedSmallCard.get(1).lineCount == 3,
+                "Three consecutive effect lines must be translated in one box");
+        check(groupedSmallCard.get(1).text.contains("Each Heretic heals."),
+                "Sentence beginning with uppercase Each should remain in description");
+        List<OcrParagraphGrouper.Line> effectThenBadge = Arrays.asList(
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 200, 230, 217),
+                new OcrParagraphGrouper.Line("Attack", 100, 220, 164, 237));
+        check(OcrParagraphGrouper.group(effectThenBadge, 40, 12).size() == 2,
+                "Effect followed by short UI badge must remain separate");
+        List<OcrParagraphGrouper.Line> splitEffect = Arrays.asList(
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 240, 230, 257),
+                new OcrParagraphGrouper.Line("Each", 100, 260, 139, 277),
+                new OcrParagraphGrouper.Line("Heretic restores 12 HP.", 100, 280, 260, 297));
+        check(OcrParagraphGrouper.group(splitEffect, 40, 12).size() == 1,
+                "OCR splitting Each into one word must not split card description");
         System.out.println("Passed " + checks + " OCR paragraph assertions.");
     }
 }
