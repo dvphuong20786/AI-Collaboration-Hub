@@ -1,0 +1,81 @@
+# GameTranslate VI — thử nghiệm dịch Anh → Việt khi chơi game
+
+Ứng dụng Android hiển thị bản dịch tiếng Việt phía trên dòng chữ tiếng Anh trong game.
+Không sửa APK của game và không cần root.
+
+**Tác giả/phụ trách sản phẩm:** `phuongdv` — **Liên hệ:** `0855550200`.
+
+## Tính năng bản thử nghiệm
+
+- Chụp nội dung màn hình qua MediaProjection sau khi người dùng chấp thuận.
+- Nhận dạng chữ Latin bằng ML Kit Text Recognition (mô hình OCR đóng gói trong app).
+- Dịch **English → Vietnamese** trên thiết bị bằng ML Kit Translation. Lần dùng đầu tiên cần mạng để tải gói ngôn ngữ; các lần sau hoạt động offline với mô hình đã tải.
+- Phủ bản dịch bằng **một cửa sổ hệ thống duy nhất**, có nhiều nhãn chữ nhưng không tạo nhiều cửa sổ chồng nhau gây chặn chạm trên Android 12+.
+- Lấy khung hình nhanh rồi sao chép/thu nhỏ ảnh ở luồng nền; giảm ảnh OCR xuống 82% chiều rộng/chiều cao và quy đổi lại tọa độ.
+- Giữ nhãn dịch cũ trong lúc OCR/dịch, chỉ ẩn ngắn khoảng 110 ms trước khi lấy ảnh sạch; tránh việc xóa toàn bộ nhãn suốt thời gian OCR.
+- Quét khoảng 1,8 giây **sau khi OCR xong**, lưu cache tối đa 300 câu, tránh dịch trùng và giới hạn 4 lệnh dịch cùng lúc. Lệnh dịch treo quá 16 giây được giải phóng slot, lỗi dịch tạm nghỉ 12 giây trước khi thử lại.
+- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; không dựng lại nhãn nếu nội dung/vị trí dịch không thay đổi. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
+- Có log lỗi OCR/dịch; khi gặp nhiều lỗi liên tiếp, trạng thái hiển thị trong thông báo và được ghi lại để xem trong màn hình chính khi mở lại app.
+- Hiện thông báo dịch đang chạy, có nút **Dừng**; không thu thập hoặc tải ảnh màn hình lên server riêng.
+
+## Quyền truy cập và giới hạn
+
+- Cần quyền "Hiển thị trên ứng dụng khác" (SYSTEM_ALERT_WINDOW) và xác nhận chụp màn hình cho **mỗi phiên**.
+- Android 8.0+ (minSdk 26), nên dùng Android 10+; chưa thử trên thiết bị thật.
+- Game dùng FLAG_SECURE hoặc chặn overlay có thể khiến OCR/overlay không hoạt động.
+- Độ trễ phụ thuộc điện thoại, thường ít nhất một chu kỳ quét + OCR + dịch, không phải dịch tức thời từng khung hình.
+- Bản này chỉ nhận chữ **tiếng Anh dạng Latin**; game có font cách điệu hoặc chữ rất nhỏ sẽ giảm chất lượng.
+- Khi điện thoại xoay ngang/dọc, app cố gắng resize luồng chụp; cần kiểm tra trên thiết bị thật.
+- ML Kit Translation English → Vietnamese dùng bản dịch trên máy, không gọi API dịch trả phí.
+- Nhãn dịch có thể che hình ảnh/nút của game, nhưng cửa sổ phủ không nhận chạm và có độ mờ 0,70 để Android 12+ cho phép chạm xuyên qua; vẫn cần kiểm tra trên Samsung A04s.
+- Khi quét định kỳ, overlay ẩn trong khoảng 110 ms để ảnh chụp không chứa chính bản dịch, nên vẫn có thể nhận thấy nhấp nháy nhẹ trên một số điện thoại.
+- Trên Android 14+, app yêu cầu **chia sẻ toàn bộ màn hình mặc định** để tọa độ chữ dịch khớp màn hình game, thay vì chia sẻ riêng một ứng dụng. Một số hãng có thể tùy chỉnh hộp thoại cấp quyền.
+
+## Build ra APK trên Windows bằng một file `.cmd`
+
+1. Cài Android Studio và Android SDK Platform 35 trong SDK Manager. Với Gradle 8.9, dùng **JDK 17–22** (khuyên JDK 17).
+2. Nhấn đúp **`build-apk.cmd`** ngay trong thư mục này.
+3. Script tìm một JDK tương thích **17–22** (thử `JAVA_HOME`, JDK của Android Studio rồi `PATH`), kiểm tra Android SDK Platform 35 và SDK Build-Tools; tự tải Gradle **8.9** chính thức nếu chưa có bản đã tải, kiểm SHA-256 và chạy Gradle build debug. Nếu bản tải Gradle lỗi SHA-256, script xóa đúng tệp ZIP cache lỗi để lần sau tải lại. Lần đầu cần Internet để tải Gradle và thư viện ML Kit.
+4. Khi build thành công, APK nằm tại **`dist/GameTranslateVI-debug.apk`**. Không dùng APK debug để phát hành lên Play Store.
+
+Script không tự bỏ qua lỗi build và không in thông báo thành công nếu Gradle thất bại.
+
+## Build bằng Android Studio / Gradle (cách thay thế)
+
+Mở thư mục `android-game-translate` bằng Android Studio có Android SDK 35, Java 17 và Gradle 8.9; để IDE đồng bộ Gradle (AGP 8.7.3). Chọn `Build > Build APK(s)` hoặc chạy:
+
+```sh
+gradle --no-daemon assembleDebug
+```
+
+APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build thành công**. Dự án này chưa được biên dịch hoặc chạy trên thiết bị trong môi trường tạo tệp.
+
+## Cách dùng
+
+1. Cài APK và mở **GameTranslate VI**.
+2. Chọn **Cho phép hiển thị trên ứng dụng khác**, sau đó quay về app.
+3. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
+4. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game.
+5. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
+
+## Thiết bị ưu tiên: Samsung Galaxy A04s (SM-A047)
+
+- Galaxy A04s dùng Exynos 850 và màn hình HD+ 720 × 1600. Dự án đặt `minSdk 26`, không giới hạn ABI, nên có thể tạo APK debug để cài thử trên A04s đang chạy Android 12/13/14. **Chưa xác nhận chạy thực tế trên A04s**.
+- Trên điện thoại: vào **Cài đặt → Ứng dụng → GameTranslate VI**, cấp quyền **Xuất hiện trên cùng** (hoặc mục **Truy cập đặc biệt → Xuất hiện trên cùng**). Khi bấm Bắt đầu, chọn chia sẻ **toàn màn hình** nếu điện thoại hỏi.
+- Nếu hệ thống dừng app khi chuyển sang game, kiểm tra cài đặt Pin của GameTranslate VI và cho phép chạy nền. Việc này có thể tăng hao pin.
+- Chu kỳ quét mặc định ~1,8 giây **cộng** thời gian OCR; dịch có thể hoàn thành sau đó. Với chip Exynos 850, cần đo độ giật game, RAM và nhiệt độ; có thể tăng `SCAN_INTERVAL_MS` hoặc giảm `OCR_SCALE` trong `GameTranslateService.java` để giảm tải (giảm scale quá thấp làm OCR chữ nhỏ kém chính xác).
+- `.cmd` chạy trên **Windows có Android Studio/SDK**, không chạy trực tiếp trên A04s. Sau khi build, chuyển file `dist/GameTranslateVI-debug.apk` sang điện thoại rồi cài.
+
+## Quyền riêng tư
+
+Ảnh màn hình được xử lý trong bộ nhớ thiết bị để OCR. Ứng dụng không lưu ảnh và không có chức năng upload ảnh. Mô hình dịch do ML Kit tải từ dịch vụ Google lần đầu; xem điều khoản ML Kit khi phân phối sản phẩm.
+
+## Lộ trình cần kiểm thử trước khi phát hành
+
+Xem checklist chi tiết trong [TESTING.md](TESTING.md); chưa có kết quả build APK hoặc thử nghiệm máy thật được xác nhận.
+
+- Xác nhận cửa sổ overlay duy nhất không chặn thao tác chạm trên Android 12–16.
+- Test quyền MediaProjection, chuyển app, xoay màn hình, kết thúc phiên, thu hồi quyền.
+- Test font game, co giãn bounding box, định dạng màn hình 16:9/20:9, đặc biệt khi MediaProjection chia sẻ riêng ứng dụng.
+- Đo CPU, RAM, pin, độ trễ OCR/translate; tùy chỉnh chu kỳ quét và giới hạn số dòng dịch.
+

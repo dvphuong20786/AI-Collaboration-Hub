@@ -1,0 +1,10 @@
+# Android Studio / Gradle sinh ra tại máy build, không đẩy lên Git.
+.gradle/
+.idea/
+local.properties
+*.iml
+**/build/
+dist/
+*.apk
+*.aab
+
