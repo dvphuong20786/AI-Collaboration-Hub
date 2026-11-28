@@ -14,7 +14,7 @@ public class GameTranslationRulesTest {
 
     public static void main(String[] args) {
         check("Sharp Will", "Ý chí sắc bén");
-        check("Jumping Shot", "Phát bắn nhảy");
+        check("Jumping Shot", "Bắn khi nhảy");
         check("Outfits", "Trang phục");
         check("Exclusive", "Độc quyền");
         check("in DLC Ashes of Sorrow", "Có trong DLC Tàn tro bi thương");
