@@ -5,7 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-// Giới hạn dữ liệu gửi online: chỉ những đoạn OCR chưa có bản dịch.
+// Giới hạn dữ liệu gửi online: bỏ những đoạn đã có bản dịch Gemini trong cache.
 final class GeminiRequestPolicy {
     static final int MAX_REQUESTS_PER_SESSION = 20;
     static final int MAX_LINES_PER_REQUEST = 12;
