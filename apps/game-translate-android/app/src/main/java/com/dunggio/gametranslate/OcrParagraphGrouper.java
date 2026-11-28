@@ -55,6 +55,21 @@ final class OcrParagraphGrouper {
                 text.startsWith("discard ") || text.startsWith("apply ");
     }
 
+    // Tiêu đề dài như "Bloodthirst Slash of the Damned" vẫn phải tách
+    // khỏi câu "Deal 12 damage" dù chúng nằm sát nhau.
+    private static boolean laTieuDe(String text) {
+        if (text.length() > 60 || text.contains(".") || text.contains("!") ||
+                text.contains("?")) return false;
+        int soTu = 0;
+        int soTuVietHoa = 0;
+        for (String tu : text.trim().split("\\s+")) {
+            if (tu.isEmpty()) continue;
+            soTu++;
+            if (Character.isUpperCase(tu.charAt(0))) soTuVietHoa++;
+        }
+        return soTu == 1 ? soTuVietHoa == 1 : soTuVietHoa >= 2;
+    }
+
     static List<Line> group(List<Line> lines, int maxHorizontalDrift, int maxVerticalGap) {
         List<Line> ordered = new ArrayList<>(lines);
         ordered.sort(Comparator.comparingInt((Line line) -> line.top)
@@ -78,6 +93,11 @@ final class OcrParagraphGrouper {
                         prior.text.length() <= 24 && next.text.length() <= 24 &&
                         !continuation && !(startsGameDescription(prior.text) &&
                                 startsGameDescription(next.text));
+                boolean tieuDeTruocMoTa = prior.lineCount == 1 &&
+                        laTieuDe(prior.text) && !startsGameDescription(prior.text) &&
+                        startsGameDescription(next.text);
+                boolean nhanSauMoTa = startsGameDescription(prior.text) &&
+                        laTieuDe(next.text) && !startsGameDescription(next.text);
                 // Chữ căn giữa có lề trái thay đổi khi dòng cuối ngắn hơn.
                 // Chỉ ghép nếu vùng chữ thực sự giao nhau và cùng một cột.
                 int horizontalOverlap = Math.min(prior.right, next.right) -
@@ -88,7 +108,8 @@ final class OcrParagraphGrouper {
                         Math.abs(next.right - prior.right) <= maxHorizontalDrift ||
                         Math.abs((next.left + next.right) / 2 -
                                 (prior.left + prior.right) / 2) <= maxHorizontalDrift;
-                if (twoShortTitles || gap < -2 || gap > allowedGap ||
+                if (twoShortTitles || tieuDeTruocMoTa || nhanSauMoTa ||
+                        gap < -2 || gap > allowedGap ||
                         !aligned || horizontalOverlap < Math.max(1, narrowerWidth / 3) ||
                         prior.text.length() + next.text.length() > 800) continue;
                 if (gap < closestGap) {

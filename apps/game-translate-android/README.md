@@ -1,5 +1,7 @@
 # GameTranslate VI — thử nghiệm dịch Anh → Việt khi chơi game
 
+<img src="app/src/main/res/drawable/project_avatar.png" alt="Ảnh dự án GameTranslate VI" width="140" />
+
 Ứng dụng Android dịch chữ tiếng Anh trong game sang tiếng Việt với **hai chế độ**:
 **dịch đúng vị trí theo yêu cầu (mặc định)** và phụ đề nổi tự động (không ẩn/hiện khi quét).
 Không sửa APK của game và không cần root.
@@ -14,6 +16,7 @@ Không sửa APK của game và không cần root.
 - **Phụ đề nổi (tùy chọn):** một khung dịch nhỏ kéo được trên game. Chụp/OCR tự động mà **không ẩn khung**, che vùng khung trong ảnh OCR trước khi nhận dạng để tránh tự dịch lặp.
 - **Đúng vị trí (mặc định, làm mới thủ công):** nhãn Việt đặt ngay vị trí chữ Anh, quy đổi từ tọa độ màn hình sang tọa độ cửa sổ nổi để tránh lệch do thanh hệ thống/tai thỏ khi xoay ngang. Chữ Việt **đè trực tiếp tại tọa độ góc trên-trái của chữ Anh**, không tự dạt khỏi chữ gốc. Nhãn được giới hạn theo cột chữ, xuống dòng hoặc giảm cỡ font nếu thiếu chỗ; nếu vẫn giao nhau quá khoảng 3dp mỗi chiều, chỉ giữ nhãn ưu tiên cao hơn. **Bản 0.2.6 không cắt chữ giữa câu bằng dấu `…`:** đo chiều cao thật, cho phép đoạn văn dùng thêm khoảng trống, và chỉ vẽ nhãn nếu có thể đọc hết. Nhãn không đủ chỗ sẽ không vẽ, nhưng vẫn xem được toàn văn qua ⚙. Chỉ quét lúc bắt đầu hoặc khi nhấn nút nổi **⟳ Dịch** / hành động **Làm mới** trong thông báo. Ba nút gọn xếp dọc: **⚙** trên cùng, **⟳ Dịch** ở giữa, **Ẩn** cuối. Bấm **Ẩn** chỉ ẩn chữ Việt và ⚙ cho gọn, **Dịch vẫn hiện** cạnh **Hiện**, ở **đúng vị trí cũ**, không nhảy lên/xuống. **Nếu đang ẩn mà bấm Dịch, app tự Hiện bản dịch mới sau OCR thành công**, nút đổi thành **Ẩn**; không cần bấm Hiện thêm lần nữa.
 - **Ghép dòng thành đoạn văn theo vị trí** trước khi dịch: truyện nhiều dòng được dịch theo ngữ cảnh thay vì chia thành nhiều nhãn nhỏ che chồng nhau. Bản 0.2.4 xử lý thêm chữ căn giữa và dòng chữ hoa có khoảng cách dọc lớn hơn; 0.2.6 ghép thêm những câu mô tả tác dụng ngắn, viết hoa ở đầu như `Deal 12 damage. Each Heretic...`, nhưng vẫn giữ riêng tiêu đề thẻ bài, nhãn UI và hai cột văn bản. Quy tắc từ điển offline tiếp tục xử lý mô tả lá bài. Có từ điển nhỏ cho thuật ngữ và câu lệnh thường gặp như **Deal damage → Gây sát thương**, **Draw cards → Rút bài**, **Sharp Will → Ý chí sắc bén**; không khớp quy tắc thì vẫn dùng ML Kit offline, nên dịch game lạ có thể chưa chính xác.
+- **Bản 0.2.7:** sửa lỗi OCR ghép nhầm tiêu đề dài hoặc nhãn UI ngắn vào đoạn mô tả tác dụng. Cụm **⚙ / Dịch / Ẩn-Hiện** có bố cục cố định: ẩn ⚙ bằng `INVISIBLE` để không làm hai nút còn lại đổi tọa độ, thay cho cách cộng/trừ vị trí cửa sổ của 0.2.6. Ảnh dự án do người dùng cung cấp được dùng nguyên bản làm biểu tượng ứng dụng và ảnh trên màn hình chính.
 - Khi nâng cấp từ bản 0.2.0, ứng dụng đặt lại chế độ mặc định thành thủ công **một lần**; lựa chọn đổi sau đó vẫn được ghi nhớ.
 - Lấy khung hình và xử lý ảnh ở luồng nền. **Dịch thủ công nhận OCR ở độ phân giải gốc** để đọc chữ game nhỏ chính xác hơn; chỉ phụ đề tự động giảm ảnh xuống 82% để tiết kiệm CPU/RAM.
 - Có thanh chỉnh **Cỡ chữ dịch 70–110%** ở màn hình chính (mặc định **90%**, nhỏ hơn bản cũ 10%). Chỉnh lúc app đang chạy sẽ cập nhật cỡ chữ dịch đang hiển thị; cả hai chế độ dùng cùng thiết lập.
@@ -24,6 +27,7 @@ Không sửa APK của game và không cần root.
 - Ưu tiên tối đa 12 **đoạn/nhãn** gần giữa/nửa dưới màn hình game; ở chế độ đúng vị trí, nhãn không di chuyển khỏi điểm neo; ưu tiên bố trí nhãn không đè lên nhau và không tràn sang cột văn bản kế bên. Nhãn không đủ chỗ có thể bị ẩn thay vì che mất nhãn khác, nhưng vẫn có thể đọc đủ trong bảng ⚙. Khi xoay máy, nút nổi được cập nhật giới hạn màn hình mới ngay cả khi chưa bấm Dịch. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
 - Có log lỗi OCR/dịch; khi gặp nhiều lỗi liên tiếp, trạng thái hiển thị trong thông báo và được ghi lại để xem trong màn hình chính khi mở lại app.
 - Hiện thông báo dịch đang chạy, có nút **Dừng**; không thu thập hoặc tải ảnh màn hình lên server riêng.
+- Nếu người dùng chạm **Làm mới** từ thông báo cũ sau khi đã dừng phiên, service mới mở sẽ tự dừng, không giữ một tiến trình nền không có quyền chụp.
 
 ## Quyền truy cập và giới hạn
 

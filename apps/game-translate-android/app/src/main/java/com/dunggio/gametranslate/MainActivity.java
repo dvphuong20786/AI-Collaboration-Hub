@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -46,6 +47,16 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(35), dp(22), dp(22));
         content.setBackgroundColor(Color.rgb(249, 250, 252));
+
+        ImageView anhDuAn = new ImageView(this);
+        anhDuAn.setImageResource(R.drawable.project_avatar);
+        anhDuAn.setContentDescription("Ảnh đại diện dự án GameTranslate VI");
+        anhDuAn.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams kichThuocAnh =
+                new LinearLayout.LayoutParams(dp(96), dp(96));
+        kichThuocAnh.gravity = Gravity.CENTER_HORIZONTAL;
+        kichThuocAnh.bottomMargin = dp(12);
+        content.addView(anhDuAn, kichThuocAnh);
 
         TextView title = new TextView(this);
         title.setText("GameTranslate VI");

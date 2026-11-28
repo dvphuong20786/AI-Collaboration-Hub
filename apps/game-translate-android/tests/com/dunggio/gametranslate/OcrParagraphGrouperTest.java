@@ -114,6 +114,31 @@ public class OcrParagraphGrouperTest {
                 new OcrParagraphGrouper.Line("Heretic restores 12 HP.", 100, 280, 260, 297));
         check(OcrParagraphGrouper.group(splitEffect, 40, 12).size() == 1,
                 "OCR splitting Each into one word must not split card description");
+
+        List<OcrParagraphGrouper.Line> longTitle = Arrays.asList(
+                new OcrParagraphGrouper.Line("Bloodthirst Slash of the Damned", 100, 320, 365, 339),
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 342, 230, 359));
+        check(OcrParagraphGrouper.group(longTitle, 40, 12).size() == 2,
+                "Long card title must not be merged into its effect text");
+
+        List<OcrParagraphGrouper.Line> descriptionThenBadge = Arrays.asList(
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 370, 230, 387),
+                new OcrParagraphGrouper.Line("Each Heretic heals.", 100, 390, 240, 407),
+                new OcrParagraphGrouper.Line("Secret", 100, 410, 160, 427));
+        check(OcrParagraphGrouper.group(descriptionThenBadge, 40, 12).size() == 2,
+                "Short UI badge must not be swallowed by a nearby effect paragraph");
+
+        List<OcrParagraphGrouper.Line> colonTitle = Arrays.asList(
+                new OcrParagraphGrouper.Line("Bloodthirst: Slash of the Damned", 100, 440, 370, 459),
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 462, 230, 479));
+        check(OcrParagraphGrouper.group(colonTitle, 40, 12).size() == 2,
+                "Card titles with a colon must remain separate from effects");
+
+        List<OcrParagraphGrouper.Line> proseWithWhen = Arrays.asList(
+                new OcrParagraphGrouper.Line("Albert could feel his body changing", 100, 490, 390, 509),
+                new OcrParagraphGrouper.Line("When he woke, he felt better.", 100, 512, 370, 530));
+        check(OcrParagraphGrouper.group(proseWithWhen, 40, 12).size() == 1,
+                "A narrative sentence beginning When must still join its paragraph");
         System.out.println("Passed " + checks + " OCR paragraph assertions.");
     }
 }
