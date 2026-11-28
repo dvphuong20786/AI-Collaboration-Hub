@@ -900,6 +900,9 @@ public class GameTranslateService extends Service {
         onlineSubmittedScanId = frameId;
         List<String> visible = new ArrayList<>(currentLines.size());
         for (RecognizedLine line : currentLines) visible.add(line.original);
+        // Cache có giới hạn LRU: không giữ mãi trạng thái "đã dịch online"
+        // khi chính bản dịch đã bị đẩy khỏi cache, tránh bỏ trống chữ sau này.
+        onlineConfirmedKeys.retainAll(translationCache.keySet());
         Set<String> alreadyOnline = new HashSet<>(onlineConfirmedKeys);
         // Cache offline (kể cả từ trước khi chuyển nguồn) không được ngăn
         // người dùng chủ động thử lại bằng Gemini trên cùng màn hình.
@@ -1351,6 +1354,3 @@ public class GameTranslateService extends Service {
         }
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
-        super.onDestroy();
-    }
-}
