@@ -14,6 +14,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,6 +35,12 @@ final class FloatingOverlayView {
     private final LinearLayout settingsPanel;
     private final TextView noiDungDocDayDu;
     private final TextView providerButton;
+    private final RadioGroup quickProviderOptions;
+    private final RadioButton quickOffline;
+    private final RadioButton quickFlash;
+    private final RadioButton quickLite;
+    private final TextView quickProviderStatus;
+    private boolean syncingProviderOptions;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
@@ -96,6 +104,11 @@ final class FloatingOverlayView {
             settingsPanel = null;
             noiDungDocDayDu = null;
             providerButton = null;
+            quickProviderOptions = null;
+            quickOffline = null;
+            quickFlash = null;
+            quickLite = null;
+            quickProviderStatus = null;
         } else {
             SharedPreferences prefs = context.getSharedPreferences(
                     GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -206,25 +219,65 @@ final class FloatingOverlayView {
             source.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             source.setPadding(0, dp(context, 7), 0, dp(context, 4));
             options.addView(source);
-            source.setOnClickListener(v -> {
-                boolean online = GameTranslateService.PROVIDER_GEMINI.equals(
-                        prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                                GameTranslateService.PROVIDER_OFFLINE));
-                if (!online) {
+            RadioGroup choices = new RadioGroup(context);
+            choices.setOrientation(RadioGroup.VERTICAL);
+            RadioButton offlineChoice = new RadioButton(context);
+            offlineChoice.setId(View.generateViewId());
+            offlineChoice.setText("Offline — ML Kit");
+            offlineChoice.setTextColor(Color.WHITE);
+            offlineChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            choices.addView(offlineChoice);
+            RadioButton flashChoice = new RadioButton(context);
+            flashChoice.setId(View.generateViewId());
+            flashChoice.setText("Online — Gemini Flash 2.5");
+            flashChoice.setTextColor(Color.WHITE);
+            flashChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            choices.addView(flashChoice);
+            RadioButton liteChoice = new RadioButton(context);
+            liteChoice.setId(View.generateViewId());
+            liteChoice.setText("Online — Gemini Flash-Lite 3.1");
+            liteChoice.setTextColor(Color.WHITE);
+            liteChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            choices.addView(liteChoice);
+            options.addView(choices);
+            TextView onlineStatus = new TextView(context);
+            onlineStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            onlineStatus.setTextColor(Color.rgb(255, 226, 168));
+            onlineStatus.setPadding(0, dp(context, 3), 0, dp(context, 5));
+            options.addView(onlineStatus);
+            choices.setOnCheckedChangeListener((group, selectedId) -> {
+                if (syncingProviderOptions) return;
+                boolean offline = selectedId == offlineChoice.getId();
+                String model = selectedId == flashChoice.getId()
+                        ? GeminiModelPolicy.MODE_FLASH : GeminiModelPolicy.MODE_LITE;
+                if (!offline) {
                     try {
                         if (GeminiKeyStore.doc(context) == null) {
-                            source.setText("Chưa có khóa Gemini — mở app để cài đặt");
+                            prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
+                                    "Thiếu khóa Gemini — nhập trong app")
+                                    .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                                            GameTranslateService.PROVIDER_OFFLINE).apply();
+                            capNhatNguonDich(GameTranslateService.PROVIDER_OFFLINE);
                             return;
                         }
                     } catch (GeneralSecurityException error) {
-                        source.setText("Khóa Gemini lỗi — nhập lại trong app");
+                        prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
+                                "Khóa lỗi — nhập lại trong app")
+                                .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                                        GameTranslateService.PROVIDER_OFFLINE).apply();
+                        capNhatNguonDich(GameTranslateService.PROVIDER_OFFLINE);
                         return;
                     }
                 }
-                prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                        online ? GameTranslateService.PROVIDER_OFFLINE :
-                                GameTranslateService.PROVIDER_GEMINI).apply();
-                capNhatNguonDich(online ? GameTranslateService.PROVIDER_OFFLINE :
+                prefs.edit().putString(GeminiModelPolicy.PREF_MODEL, model)
+                        .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                                offline ? GameTranslateService.PROVIDER_OFFLINE :
+                                        GameTranslateService.PROVIDER_GEMINI)
+                        .putString(GameTranslateService.PREF_GEMINI_STATUS,
+                                offline ? "Đã chọn Offline" :
+                                        "Đã chọn " + GeminiModelPolicy.modelId(model) +
+                                        " — bấm Dịch mới gửi API").apply();
+                capNhatNguonDich(offline ? GameTranslateService.PROVIDER_OFFLINE :
                         GameTranslateService.PROVIDER_GEMINI);
             });
 
@@ -285,9 +338,16 @@ final class FloatingOverlayView {
             settingsPanel = options;
             noiDungDocDayDu = noiDung;
             providerButton = source;
+            quickProviderOptions = choices;
+            quickOffline = offlineChoice;
+            quickFlash = flashChoice;
+            quickLite = liteChoice;
+            quickProviderStatus = onlineStatus;
             capNhatNguonDich(prefs.getString(
                     GameTranslateService.PREF_TRANSLATION_PROVIDER,
                     GameTranslateService.PROVIDER_OFFLINE));
+            capNhatTrangThaiGemini(prefs.getString(
+                    GameTranslateService.PREF_GEMINI_STATUS, "Chưa dùng Gemini Online"));
             root = manualRoot;
             captionText = null;
         }
@@ -308,9 +368,29 @@ final class FloatingOverlayView {
 
     void capNhatNguonDich(String provider) {
         if (providerButton != null) {
-            providerButton.setText(GameTranslateService.PROVIDER_GEMINI.equals(provider)
-                    ? "Nguồn dịch: Gemini Online (chạm đổi)"
-                    : "Nguồn dịch: ML Kit Offline (chạm đổi)");
+            providerButton.setText("Nguồn dịch — chọn một chế độ:");
+        }
+        if (quickProviderOptions != null) {
+            SharedPreferences prefs = quickProviderOptions.getContext().getSharedPreferences(
+                    GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
+            String model = GeminiModelPolicy.normalize(prefs.getString(
+                    GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
+            int id = !GameTranslateService.PROVIDER_GEMINI.equals(provider)
+                    ? quickOffline.getId()
+                    : GeminiModelPolicy.MODE_FLASH.equals(model)
+                    ? quickFlash.getId() : quickLite.getId();
+            syncingProviderOptions = true;
+            try {
+                quickProviderOptions.check(id);
+            } finally {
+                syncingProviderOptions = false;
+            }
+        }
+    }
+
+    void capNhatTrangThaiGemini(String message) {
+        if (quickProviderStatus != null) {
+            quickProviderStatus.setText("Trạng thái: " + message);
         }
     }
 
