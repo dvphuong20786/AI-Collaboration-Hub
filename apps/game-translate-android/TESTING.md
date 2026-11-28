@@ -35,6 +35,9 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Với game nhiều chữ tiếng Anh, đo thời gian từ khi đổi hội thoại đến lúc
   xuất hiện bản dịch; thử ít nhất 20 lượt liên tiếp.
 - [ ] Để game chạy 10–15 phút: theo dõi CPU, RAM, pin, nhiệt độ, FPS.
+- [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy khi quét (khoảng 50 ms, không cam kết hết nháy).
+- [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
+- [ ] Kiểm tra nhiều nhãn dịch và khi dịch từng dòng trả kết quả khác thời điểm: nhãn đã có không bị xóa rồi tạo lại.
 - [ ] Nhãn dịch không nhấp nháy quá mức và không nhân đôi khi game đứng yên.
 - [ ] Đo khi màn hình game có hơn 12 dòng: ưu tiên được câu thoại quan trọng.
 - [ ] Kiểm tra các dòng dịch giống nhau xuất hiện ở nhiều vị trí.
