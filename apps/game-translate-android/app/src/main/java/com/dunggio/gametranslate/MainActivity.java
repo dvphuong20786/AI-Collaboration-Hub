@@ -35,6 +35,9 @@ public class MainActivity extends Activity {
     private SeekBar textSizeBar;
     private TextView textSizeLabel;
     private TextView geminiKeyStatus;
+    private RadioGroup providerOptions;
+    private int offlineButtonId;
+    private int onlineButtonId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -124,6 +127,9 @@ public class MainActivity extends Activity {
         onlineOption.setText("Gemini Online — chỉ khi bấm Dịch thủ công");
         providerGroup.addView(offlineOption);
         providerGroup.addView(onlineOption);
+        providerOptions = providerGroup;
+        offlineButtonId = offlineOption.getId();
+        onlineButtonId = onlineOption.getId();
         boolean savedOnline = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
                 prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                         GameTranslateService.PROVIDER_OFFLINE));
@@ -312,6 +318,19 @@ public class MainActivity extends Activity {
             textSizeLabel.setText("CỠ CHỮ DỊCH: " + percent + "%");
         }
         updateGeminiKeyStatus();
+        // Nguồn dịch có thể vừa đổi trong bảng ⚙ trên game khi app ở nền.
+        // Đồng bộ radio khi mở lại app để tránh hiển thị trạng thái cũ.
+        if (providerOptions != null) {
+            SharedPreferences prefs = getSharedPreferences(
+                    GameTranslateService.PREFS_NAME, MODE_PRIVATE);
+            boolean online = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
+                    prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                            GameTranslateService.PROVIDER_OFFLINE));
+            int correctId = online ? onlineButtonId : offlineButtonId;
+            if (providerOptions.getCheckedRadioButtonId() != correctId) {
+                providerOptions.check(correctId);
+            }
+        }
     }
 
     private boolean hasGeminiKey() {
