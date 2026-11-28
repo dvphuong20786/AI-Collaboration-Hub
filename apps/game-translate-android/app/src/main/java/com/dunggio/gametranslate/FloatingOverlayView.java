@@ -248,7 +248,9 @@ final class FloatingOverlayView {
             choices.setOnCheckedChangeListener((group, selectedId) -> {
                 if (syncingProviderOptions) return;
                 boolean offline = selectedId == offlineChoice.getId();
-                String model = selectedId == flashChoice.getId()
+                String model = offline ? GeminiModelPolicy.normalize(prefs.getString(
+                        GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE))
+                        : selectedId == flashChoice.getId()
                         ? GeminiModelPolicy.MODE_FLASH : GeminiModelPolicy.MODE_LITE;
                 if (!offline) {
                     try {
@@ -368,7 +370,9 @@ final class FloatingOverlayView {
 
     void capNhatNguonDich(String provider) {
         if (providerButton != null) {
-            providerButton.setText("Nguồn dịch — chọn một chế độ:");
+            String project = GeminiKeyStore.tenDuAnDaChon(providerButton.getContext());
+            providerButton.setText("Nguồn dịch — " +
+                    (project.isEmpty() ? "khóa nhập tay" : project) + ":");
         }
         if (quickProviderOptions != null) {
             SharedPreferences prefs = quickProviderOptions.getContext().getSharedPreferences(

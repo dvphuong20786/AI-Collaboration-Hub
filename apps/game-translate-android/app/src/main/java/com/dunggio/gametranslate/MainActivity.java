@@ -474,7 +474,7 @@ public class MainActivity extends Activity {
                 if (project.equals(chosen)) group.check(option.getId());
                 option.setOnClickListener(v -> {
                     GeminiKeyStore.chonDuAn(this, project);
-                    updateGeminiKeyStatus();
+                    geminiProjectList.post(this::updateGeminiKeyStatus);
                     status.setText("Đã chọn project " + project + ". Không tự gửi API; " +
                             "bấm Dịch trên game khi cần.");
                 });

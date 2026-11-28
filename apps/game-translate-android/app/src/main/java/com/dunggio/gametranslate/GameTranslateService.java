@@ -940,6 +940,7 @@ public class GameTranslateService extends Service {
             }
             GeminiKeyStore.chonDuAn(this, next);
             onlineFallbackForScan = true;
+            if (floatingView != null) floatingView.capNhatNguonDich(translationProvider);
             String message = reason + " — đã chuyển sang project " + next +
                     "; bấm Dịch lần sau để dùng key mới";
             translationPreferences.edit().putString(PREF_GEMINI_STATUS, message).apply();
@@ -991,8 +992,8 @@ public class GameTranslateService extends Service {
         }
         final int requestedScan = frameId;
         final String secret = apiKey;
-        // Giới hạn cục bộ theo project/model, không tự chuyển sang key khác
-        // để né quota và không thay đổi gói thanh toán của Google.
+        // Giới hạn cục bộ theo project/model; nếu key hiện tại đạt ngưỡng,
+        // chỉ chuyển đến project khác do người dùng nhập, không đổi billing.
         if (!GeminiUsageStats.thuGhiLuotGui(this, project, model)) {
             chuyenKeyKeTiepHoacOffline(project, model,
                     "Gemini đạt ngưỡng lượt/phút hoặc ngày của app");
