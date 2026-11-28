@@ -44,6 +44,7 @@ final class FloatingOverlayView {
     private int downX;
     private int downY;
     private boolean dragged;
+    private int hiddenSettingsHeight;
 
     FloatingOverlayView(Context context, WindowManager manager, boolean showCaption,
                         Runnable refreshAction, Runnable toggleAction) {
@@ -308,8 +309,27 @@ final class FloatingOverlayView {
             settingsPanel.setVisibility(View.GONE);
             settingsButton.setText("⚙");
         }
-        // Nút Dịch luôn còn để quét mới, kể cả khi chữ dịch đang ẩn.
-        if (settingsButton != null) settingsButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        // Giữ nguyên vị trí màn hình của Dịch/Ẩn-Hiện: khi gỡ ⚙ khỏi
+        // LinearLayout, dịch gốc cửa sổ xuống bằng chiều cao nút ⚙ vừa gỡ.
+        if (settingsButton != null &&
+                (settingsButton.getVisibility() == View.VISIBLE) != visible) {
+            if (!visible) {
+                LinearLayout.LayoutParams gearLayout =
+                        (LinearLayout.LayoutParams) settingsButton.getLayoutParams();
+                int gearHeight = Math.max(settingsButton.getHeight(),
+                        settingsButton.getMeasuredHeight());
+                hiddenSettingsHeight = Math.max(1, gearHeight > 0 ? gearHeight :
+                        dp(settingsButton.getContext(), 28)) +
+                        gearLayout.topMargin + gearLayout.bottomMargin;
+                settingsButton.setVisibility(View.GONE);
+                params.y += hiddenSettingsHeight;
+            } else {
+                settingsButton.setVisibility(View.VISIBLE);
+                params.y -= hiddenSettingsHeight;
+                hiddenSettingsHeight = 0;
+            }
+            if (attached) windowManager.updateViewLayout(root, params);
+        }
         if (toggleButton != null) {
             toggleButton.setText(visible ? "Ẩn" : "Hiện");
         }
@@ -378,8 +398,9 @@ final class FloatingOverlayView {
                 if (dragged) {
                     params.x = clamp(downX + dx, 0,
                             Math.max(0, displayWidth - root.getWidth()));
-                    params.y = clamp(downY + dy, 0,
-                            Math.max(0, displayHeight - root.getHeight()));
+                    params.y = clamp(downY + dy, hiddenSettingsHeight,
+                            Math.max(hiddenSettingsHeight,
+                                    displayHeight - root.getHeight()));
                     windowManager.updateViewLayout(root, params);
                 }
                 return true;
@@ -419,7 +440,8 @@ final class FloatingOverlayView {
         int width = Math.max(root.getWidth(), Math.max(params.width, 1));
         int height = Math.max(root.getHeight(), 1);
         int x = clamp(params.x, 0, Math.max(0, displayWidth - width));
-        int y = clamp(params.y, 0, Math.max(0, displayHeight - height));
+        int y = clamp(params.y, hiddenSettingsHeight,
+                Math.max(hiddenSettingsHeight, displayHeight - height));
         if (x != params.x || y != params.y) {
             params.x = x;
             params.y = y;
