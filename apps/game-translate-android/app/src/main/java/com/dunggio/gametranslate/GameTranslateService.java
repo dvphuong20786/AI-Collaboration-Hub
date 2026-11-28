@@ -75,6 +75,7 @@ public class GameTranslateService extends Service {
     public static final String EXTRA_MODE = "translation_mode";
     public static final String PREF_MODE = "translation_mode";
     public static final String PREF_TEXT_SIZE_PERCENT = "text_size_percent";
+    public static final String PREF_CONTROL_TRANSPARENCY = "control_transparency";
     public static final String MODE_CAPTION = "caption";
     public static final String MODE_MANUAL = "manual";
     public static final String EXTRA_RESULT_CODE = "projection_result_code";
