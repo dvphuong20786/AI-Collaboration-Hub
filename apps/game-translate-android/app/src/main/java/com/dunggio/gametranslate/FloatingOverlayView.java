@@ -280,6 +280,7 @@ final class FloatingOverlayView {
         if (captionText != null) {
             captionText.setTextSize(TypedValue.COMPLEX_UNIT_SP,
                     Math.max(10f, Math.min(18f, 14f * scale)));
+            if (attached) root.post(this::ensureInDisplay);
         }
     }
 
@@ -351,8 +352,13 @@ final class FloatingOverlayView {
                         if (settingsPanel != null &&
                                 settingsPanel.getVisibility() == View.VISIBLE) {
                             toggleSettings();
+                            // Cho panel thu gon layout xong truoc khi bat OCR.
+                            root.post(() -> {
+                                if (attached) onRefresh.run();
+                            });
+                        } else {
+                            onRefresh.run();
                         }
-                        onRefresh.run();
                     }
                 }
                 return true;
