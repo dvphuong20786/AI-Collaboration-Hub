@@ -39,6 +39,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Verify offline game translation rules
+        run: |
+          mkdir -p build/game-translation-tests
+          javac -encoding UTF-8 -d build/game-translation-tests \
+            app/src/main/java/com/dunggio/gametranslate/GameTranslationRules.java \
+            tests/com/dunggio/gametranslate/GameTranslationRulesTest.java
+          java -cp build/game-translation-tests com.dunggio.gametranslate.GameTranslationRulesTest
+        working-directory: apps/game-translate-android
+
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: apps/game-translate-android
