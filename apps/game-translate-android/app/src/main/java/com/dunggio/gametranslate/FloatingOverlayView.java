@@ -195,7 +195,7 @@ final class FloatingOverlayView {
             sizeBar.setProgress(currentSize);
             options.addView(sizeBar);
 
-            // Nhãn tại vị trí gốc có thể bị rút gọn để tránh che game.
+            // Nhãn tại vị trí gốc có thể bị ẩn khi không đủ chỗ để đọc trọn.
             // Người chơi vẫn đọc được toàn văn ngay trong bảng ⚙ khi cần.
             TextView nutDocDayDu = new TextView(context);
             nutDocDayDu.setText("▸ Đọc toàn bộ bản dịch");

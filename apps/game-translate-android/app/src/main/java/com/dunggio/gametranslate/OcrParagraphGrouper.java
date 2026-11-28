@@ -3,6 +3,7 @@ package com.dunggio.gametranslate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /** Merge nearby OCR lines into paragraphs before translating. No Android dependencies. */
 final class OcrParagraphGrouper {
@@ -40,6 +41,19 @@ final class OcrParagraphGrouper {
 
     private OcrParagraphGrouper() {}
 
+    private static boolean startsGameDescription(String value) {
+        String text = value.trim().toLowerCase(Locale.ROOT);
+        // Mo ta hieu ung tren la bai thuong ngan, nhung khong phai ten the.
+        return text.startsWith("deal ") || text.startsWith("draw ") ||
+                text.startsWith("gain ") || text.startsWith("add ") ||
+                text.startsWith("each ") || text.startsWith("heal ") ||
+                text.startsWith("restore ") || text.startsWith("when ") ||
+                text.startsWith("after ") || text.startsWith("if ") ||
+                text.startsWith("all ") || text.startsWith("target ") ||
+                text.startsWith("your ") || text.startsWith("for ") ||
+                text.startsWith("discard ") || text.startsWith("apply ");
+    }
+
     static List<Line> group(List<Line> lines, int maxHorizontalDrift, int maxVerticalGap) {
         List<Line> ordered = new ArrayList<>(lines);
         ordered.sort(Comparator.comparingInt((Line line) -> line.top)
@@ -61,7 +75,8 @@ final class OcrParagraphGrouper {
                 // Titles / badges followed by other titles must stay separate.
                 boolean twoShortTitles = prior.lineCount == 1 &&
                         prior.text.length() <= 24 && next.text.length() <= 24 &&
-                        !continuation;
+                        !continuation && !(startsGameDescription(prior.text) &&
+                                startsGameDescription(next.text));
                 // Chữ căn giữa có lề trái thay đổi khi dòng cuối ngắn hơn.
                 // Chỉ ghép nếu vùng chữ thực sự giao nhau và cùng một cột.
                 int horizontalOverlap = Math.min(prior.right, next.right) -
