@@ -36,6 +36,8 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 
 ## 3. Hiệu năng, lỗi và hồi quy
 
+- [ ] **0.3.2 — APK đóng gói key:** giải nén APK kiểm tra có `assets/gemini-key` (không ghi nội dung key vào log). Cài mới, mở app không cần chọn file; danh sách project và số lượt/tokens hiển thị, nút **Hiện/Ẩn key** cho xem từng key. Không gọi Gemini trước khi người dùng chọn Online và bấm Dịch.
+- [ ] **0.3.2 — vòng đời key:** đóng/mở app không mã hóa lại key; xóa tất cả → trở về Offline và không tự nạp lại khi mở app; bấm **Nạp lại từ APK** thì khôi phục danh sách. Nhập file riêng không bị ghi đè khi mở lại app. Kiểm tra APK build bởi `.cmd` trên Windows có file `gemini-key` riêng ưu tiên key mới.
 - [ ] **0.3.1 — chọn Gemini lần đầu:** từ Offline, chọn Online khi chưa có key: tự mở trình chọn `gemini-key`; hủy thì giữ Offline; nhập file hợp lệ thì Online được chọn ngay nhưng **chưa gọi Gemini**. Mở game và bấm Dịch mới gửi OCR. Nếu mở nhập file thủ công khi không hề chọn Online, phải giữ Offline mặc định.
 - [ ] **0.3.1 — bảng ⚙ ngang:** trên Samsung A04s xoay ngang mở cài đặt nhanh: cuộn được đến ba radio Offline/Flash/Lite, trạng thái và Đọc toàn bộ bản dịch; không bị cắt nút cuối. Đóng bảng, bấm Ẩn/Hiện vẫn giữ nguyên tọa độ cả ba nút nổi.
 - [ ] **0.3.1 — bỏ phụ đề tự động:** không còn radio Phụ đề nổi trong màn chính; sau nâng cấp từ bản từng chọn Caption, lần bắt đầu tiếp theo phải dùng Đúng vị trí, chỉ bấm Dịch mới quét lại, không tự OCR liên tục. Offline/Gemini vẫn chọn độc lập.

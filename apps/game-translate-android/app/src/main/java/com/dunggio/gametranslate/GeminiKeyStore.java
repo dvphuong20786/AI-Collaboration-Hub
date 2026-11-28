@@ -10,6 +10,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -22,13 +26,14 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-// Khóa do chính người dùng nhập; không có khóa Gemini nào trong APK hoặc GitHub.
+// Khóa được nạp từ asset cá nhân hoặc nhập tay, sau đó mã hóa trong Android Keystore.
 final class GeminiKeyStore {
     private static final String ALIAS = "game_translate_gemini_user_key";
     private static final String PREF_CIPHER = "gemini_user_key_cipher";
     private static final String PREF_IV = "gemini_user_key_iv";
     private static final String PREF_PROJECTS = "gemini_encrypted_projects";
     private static final String PREF_SELECTED = "gemini_selected_project";
+    private static final String PREF_EMBEDDED_IMPORTED = "gemini_embedded_key_imported";
 
     private GeminiKeyStore() {}
 
@@ -148,20 +153,54 @@ final class GeminiKeyStore {
         return source.size();
     }
 
+    static int napDanhSachDongGoi(Context context, boolean napLai)
+            throws IOException, GeneralSecurityException {
+        SharedPreferences prefs = context.getSharedPreferences(
+                GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
+        // Người dùng đã xóa key hoặc nhập danh sách riêng: không tự ghi đè sau mỗi lần mở.
+        if (!napLai && (prefs.getBoolean(PREF_EMBEDDED_IMPORTED, false)
+                || !danhSachDuAn(context).isEmpty())) return 0;
+
+        try (InputStream input = context.getAssets().open("gemini-key")) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                if (output.size() + read > 65536) {
+                    throw new IOException("Danh sách key trong APK vượt quá 64 KB");
+                }
+                output.write(buffer, 0, read);
+            }
+            int count = nhapDanhSach(context,
+                    new String(output.toByteArray(), StandardCharsets.UTF_8));
+            prefs.edit().putBoolean(PREF_EMBEDDED_IMPORTED, true).apply();
+            return count;
+        } catch (FileNotFoundException absent) {
+            // Build thử nghiệm không có asset vẫn cho nhập key thủ công.
+            return 0;
+        }
+    }
+
+    static String docDuAn(Context context, String project) throws GeneralSecurityException {
+        SharedPreferences prefs = context.getSharedPreferences(
+                GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
+        JSONArray list = docDanhSach(prefs);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item != null && project.equals(item.optString("project"))) {
+                return giaiMa(item.optString("cipher", null),
+                        item.optString("iv", null));
+            }
+        }
+        return null;
+    }
+
     static String doc(Context context) throws GeneralSecurityException {
         SharedPreferences prefs = context.getSharedPreferences(
                 GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
         String selected = prefs.getString(PREF_SELECTED, "");
         if (!selected.isEmpty()) {
-            JSONArray list = docDanhSach(prefs);
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject item = list.optJSONObject(i);
-                if (item != null && selected.equals(item.optString("project"))) {
-                    return giaiMa(item.optString("cipher", null),
-                            item.optString("iv", null));
-                }
-            }
-            return null;
+            return docDuAn(context, selected);
         }
         return giaiMa(prefs.getString(PREF_CIPHER, null),
                 prefs.getString(PREF_IV, null));
@@ -170,6 +209,7 @@ final class GeminiKeyStore {
     static void xoa(Context context) {
         context.getSharedPreferences(GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().remove(PREF_CIPHER).remove(PREF_IV)
-                .remove(PREF_PROJECTS).remove(PREF_SELECTED).apply();
+                .remove(PREF_PROJECTS).remove(PREF_SELECTED)
+                .putBoolean(PREF_EMBEDDED_IMPORTED, true).apply();
     }
 }

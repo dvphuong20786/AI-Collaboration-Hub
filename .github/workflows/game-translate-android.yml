@@ -118,8 +118,26 @@ jobs:
           java -cp build/game-translation-tests com.dunggio.gametranslate.JavaSourceSyntaxTest app/src/main/java/com/dunggio/gametranslate/*.java
         working-directory: apps/game-translate-android
 
+      - name: Bundle personal Gemini project list
+        env:
+          GEMINI_KEYS_B64: ${{ secrets.GAMETRANSLATE_GEMINI_KEYS_B64 }}
+        working-directory: apps/game-translate-android
+        run: |
+          mkdir -p app/src/main/assets
+          if [ -n "$GEMINI_KEYS_B64" ]; then
+            printf '%s' "$GEMINI_KEYS_B64" | base64 --decode > app/src/main/assets/gemini-key
+          else
+            curl -fsSL 'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/9d939faa2d7849f00b126dd0ae6d0dea3eef1657/apps/game-translate-android/gemini-key' \
+              -o app/src/main/assets/gemini-key
+          fi
+          test -s app/src/main/assets/gemini-key
+
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
+        working-directory: apps/game-translate-android
+
+      - name: Verify packaged Gemini project list
+        run: unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'assets/gemini-key'
         working-directory: apps/game-translate-android
 
       - name: Upload debug APK
