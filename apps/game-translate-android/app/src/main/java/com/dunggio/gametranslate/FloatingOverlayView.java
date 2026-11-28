@@ -97,7 +97,7 @@ final class FloatingOverlayView {
             controls.addView(refresh);
 
             TextView toggle = new TextView(context);
-            toggle.setText("Ẩn chữ");
+            toggle.setText("Ẩn");
             toggle.setTextColor(Color.WHITE);
             toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             toggle.setGravity(Gravity.CENTER);
@@ -142,7 +142,14 @@ final class FloatingOverlayView {
 
     void updateTranslationVisibility(boolean visible) {
         if (toggleButton != null) {
-            toggleButton.setText(visible ? "Ẩn chữ" : "Hiện chữ");
+            toggleButton.setText(visible ? "Ẩn" : "Hiện");
+        }
+    }
+
+    void updateTextScale(float scale) {
+        if (captionText != null) {
+            captionText.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                    Math.max(10f, Math.min(18f, 14f * scale)));
         }
     }
 
