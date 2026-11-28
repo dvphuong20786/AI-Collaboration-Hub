@@ -38,18 +38,48 @@ goto :that_bai
 :da_co_java
 echo [OK] JAVA_HOME: %JAVA_HOME%
 
-rem SDK mặc định của Android Studio trên Windows nằm trong LocalAppData.
+rem Thu SDK tu bien moi truong, duong dan da luu va SDK mac dinh.
+rem Android Studio co the duoc cai tren o dia khac, vi du F:\UDEMY\Flutter\Android\Sdk.
+rem Co the truyen truc tiep: build-apk.cmd "F:\UDEMY\Flutter\Android\Sdk"
+set "SDK_PATH_FILE=%LOCALAPPDATA%\GameTranslateVI\sdk-path.txt"
+if not "%~1"=="" if exist "%~1\platforms\android-35\android.jar" (
+    set "ANDROID_HOME=%~1"
+    goto :luu_sdk_custom
+)
 if defined ANDROID_HOME if exist "%ANDROID_HOME%\platforms\android-35\android.jar" goto :da_co_sdk
 if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\platforms\android-35\android.jar" (
     set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
     goto :da_co_sdk
 )
+if exist "%SDK_PATH_FILE%" set /p "ANDROID_HOME="<"%SDK_PATH_FILE%"
+if defined ANDROID_HOME if exist "%ANDROID_HOME%\platforms\android-35\android.jar" goto :da_co_sdk
 if exist "%LOCALAPPDATA%\Android\Sdk\platforms\android-35\android.jar" (
     set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
     goto :da_co_sdk
 )
-echo [LOI] Chua co Android SDK Platform 35.
-echo Mo Android Studio ^> Tools ^> SDK Manager, cai Android 15 API 35 va Build-Tools.
+
+echo [INFO] Khong tim thay Android SDK Platform 35 tai cac duong dan da biet.
+echo        Mo Android Studio ^> Tools ^> SDK Manager.
+echo        Sao chep dong "Android SDK Location" va dan vao duoi day.
+set "SDK_CUSTOM="
+set /p "SDK_CUSTOM=Android SDK Location (Enter de dung): "
+if not defined SDK_CUSTOM goto :loi_sdk
+set "ANDROID_HOME=%SDK_CUSTOM:"=%"
+if exist "%ANDROID_HOME%\platforms\android-35\android.jar" goto :luu_sdk_custom
+if exist "%ANDROID_HOME%\platforms\android-34\android.jar" (
+    echo [INFO] Da thay SDK Platform 34, nhung thieu Platform 35 tai thu muc nay.
+)
+echo [LOI] Khong thay platforms\android-35\android.jar trong: "%ANDROID_HOME%"
+goto :loi_sdk
+
+:luu_sdk_custom
+if not exist "%LOCALAPPDATA%\GameTranslateVI" mkdir "%LOCALAPPDATA%\GameTranslateVI"
+if exist "%LOCALAPPDATA%\GameTranslateVI" powershell -NoProfile -Command "[IO.File]::WriteAllText($env:SDK_PATH_FILE, $env:ANDROID_HOME)"
+goto :da_co_sdk
+
+:loi_sdk
+echo [LOI] Can Android SDK Platform 35. Trong SDK Manager, mo Android 15.0
+echo        va chon "Android SDK Platform 35" ^> Apply.
 goto :that_bai
 
 :da_co_sdk
