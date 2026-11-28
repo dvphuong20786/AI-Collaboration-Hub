@@ -1,6 +1,7 @@
 # GameTranslate VI — thử nghiệm dịch Anh → Việt khi chơi game
 
-Ứng dụng Android hiển thị bản dịch tiếng Việt phía trên dòng chữ tiếng Anh trong game.
+Ứng dụng Android dịch chữ tiếng Anh trong game sang tiếng Việt với **hai chế độ**:
+phụ đề nổi tự động (không ẩn/hiện khi quét) và dịch đúng vị trí khi bấm làm mới.
 Không sửa APK của game và không cần root.
 
 **Tác giả/phụ trách sản phẩm:** `phuongdv` — **Liên hệ:** `0855550200`.
@@ -10,25 +11,27 @@ Không sửa APK của game và không cần root.
 - Chụp nội dung màn hình qua MediaProjection sau khi người dùng chấp thuận.
 - Nhận dạng chữ Latin bằng ML Kit Text Recognition (mô hình OCR đóng gói trong app).
 - Dịch **English → Vietnamese** trên thiết bị bằng ML Kit Translation. Lần dùng đầu tiên cần mạng để tải gói ngôn ngữ; các lần sau hoạt động offline với mô hình đã tải.
-- Phủ bản dịch bằng **một cửa sổ hệ thống duy nhất**, có nhiều nhãn chữ nhưng không tạo nhiều cửa sổ chồng nhau gây chặn chạm trên Android 12+.
+- **Phụ đề nổi (mặc định):** một khung dịch nhỏ kéo được trên game. Chụp/OCR tự động mà **không ẩn khung**, che vùng khung trong ảnh OCR trước khi nhận dạng để tránh tự dịch lặp.
+- **Đúng vị trí (làm mới thủ công):** nhãn Việt phủ gần chữ Anh. Chữ Việt **đè trực tiếp tại tọa độ góc trên-trái của chữ Anh**, không tự dạt để tránh các nhãn khác. Chỉ quét lúc bắt đầu hoặc khi nhấn nút nổi **⟳ Dịch** / hành động **Làm mới** trong thông báo, không liên tục ẩn/hiện.
 - Lấy khung hình nhanh rồi sao chép/thu nhỏ ảnh ở luồng nền; giảm ảnh OCR xuống 82% chiều rộng/chiều cao và quy đổi lại tọa độ.
-- Giữ các nhãn dịch trên cùng `TextView` qua nhiều chu kỳ OCR, chỉ thay đổi nhãn thực sự đổi chữ/vị trí; giữ kết quả cũ khi OCR hụt một lần. Khi có nhãn, tạm ẩn khoảng 50 ms để lấy ảnh sạch (bỏ khung hình cũ trước khi chụp).
-- Quét khoảng 1,8 giây **sau khi OCR xong**, lưu cache tối đa 300 câu, tránh dịch trùng và giới hạn 4 lệnh dịch cùng lúc. Lệnh dịch treo quá 16 giây được giải phóng slot, lỗi dịch tạm nghỉ 12 giây trước khi thử lại.
-- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; bỏ qua dao động tọa độ nhỏ (dưới 8dp), không xóa/tạo lại toàn bộ nhãn khi OCR nhận dạng lại. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
+- Với chế độ đúng vị trí, giữ các nhãn dịch trên cùng `TextView`, neo đúng tọa độ chữ gốc; tạm ẩn khoảng 50 ms **chỉ khi người dùng bấm làm mới** để lấy ảnh sạch. Với phụ đề nổi, không cần ẩn khung.
+- Ở chế độ phụ đề nổi, quét khoảng 1,8 giây **sau khi OCR xong**; lưu cache tối đa 300 câu, tránh dịch trùng và giới hạn 4 lệnh dịch cùng lúc. Lệnh dịch treo quá 16 giây được giải phóng slot, lỗi dịch tạm nghỉ 12 giây trước khi thử lại.
+- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; ở chế độ đúng vị trí, không tự đẩy nhãn đi nơi khác để né nhau (nhãn dài có thể chồng lên nội dung kế bên). Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
 - Có log lỗi OCR/dịch; khi gặp nhiều lỗi liên tiếp, trạng thái hiển thị trong thông báo và được ghi lại để xem trong màn hình chính khi mở lại app.
 - Hiện thông báo dịch đang chạy, có nút **Dừng**; không thu thập hoặc tải ảnh màn hình lên server riêng.
 
 ## Quyền truy cập và giới hạn
 
 - Cần quyền "Hiển thị trên ứng dụng khác" (SYSTEM_ALERT_WINDOW) và xác nhận chụp màn hình cho **mỗi phiên**.
-- Android 8.0+ (minSdk 26), nên dùng Android 10+; chưa thử trên thiết bị thật.
+- Android 8.0+ (minSdk 26), nên dùng Android 10+. Đã nhận phản hồi lỗi nhấp nháy từ Samsung A04s/Android 13; bản hai chế độ cần thử lại trên máy thật.
 - Game dùng FLAG_SECURE hoặc chặn overlay có thể khiến OCR/overlay không hoạt động.
 - Độ trễ phụ thuộc điện thoại, thường ít nhất một chu kỳ quét + OCR + dịch, không phải dịch tức thời từng khung hình.
 - Bản này chỉ nhận chữ **tiếng Anh dạng Latin**; game có font cách điệu hoặc chữ rất nhỏ sẽ giảm chất lượng.
 - Khi điện thoại xoay ngang/dọc, app cố gắng resize luồng chụp; cần kiểm tra trên thiết bị thật.
 - ML Kit Translation English → Vietnamese dùng bản dịch trên máy, không gọi API dịch trả phí.
-- Nhãn dịch có thể che hình ảnh/nút của game, nhưng cửa sổ phủ không nhận chạm và có độ mờ 0,70 để Android 12+ cho phép chạm xuyên qua; vẫn cần kiểm tra trên Samsung A04s.
-- Khi quét định kỳ và đã có nhãn, overlay vẫn cần ẩn khoảng 50 ms để ảnh chụp không chứa chính bản dịch. Đây là biện pháp giảm nhấp nháy, **chưa bảo đảm hết nháy 100%** trên mọi điện thoại; cần đo thực tế trên A04s.
+- Ở chế độ đúng vị trí, lớp phủ chữ không nhận chạm và có độ mờ 0,70 để Android 12+ cho chạm xuyên. Nút **⟳ Dịch** là cửa sổ nhỏ nhận chạm riêng.
+- Ở chế độ phụ đề nổi, phần khung nhận chạm để kéo, nhưng game bên ngoài khung vẫn tương tác được. **Chữ game nằm dưới khung sẽ bị che khỏi OCR**; hãy kéo khung sang vị trí ít chữ.
+- Chế độ **phụ đề nổi không ẩn overlay trong chu kỳ OCR** nên không còn nhấp nháy do ẩn/hiện; nhưng vẫn có thể thấy nội dung phụ đề thay đổi khi dịch mới đến. Chế độ đúng vị trí vẫn có thể nháy một lần ngắn khi bấm làm mới.
 - Trên Android 14+, app yêu cầu **chia sẻ toàn bộ màn hình mặc định** để tọa độ chữ dịch khớp màn hình game, thay vì chia sẻ riêng một ứng dụng. Một số hãng có thể tùy chỉnh hộp thoại cấp quyền.
 
 ## Build ra APK trên Windows bằng một file `.cmd`
@@ -56,9 +59,10 @@ APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build t
 
 1. Cài APK và mở **GameTranslate VI**.
 2. Chọn **Cho phép hiển thị trên ứng dụng khác**, sau đó quay về app.
-3. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
-4. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game.
-5. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
+3. Chọn **Phụ đề nổi** (mặc định, dịch liên tục) hoặc **Đúng vị trí** (làm mới bằng nút **⟳ Dịch**).
+4. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
+5. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game. Kéo tiêu đề khung phụ đề để di chuyển khỏi vùng chữ trong game. Muốn đổi chế độ, **Dừng** rồi chọn lại và **Bắt đầu**.
+6. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
 
 ## Thiết bị ưu tiên: Samsung Galaxy A04s (SM-A047)
 

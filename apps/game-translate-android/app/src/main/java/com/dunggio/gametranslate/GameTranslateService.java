@@ -69,6 +69,11 @@ import java.util.regex.Pattern;
 public class GameTranslateService extends Service {
     public static final String ACTION_START = "com.dunggio.gametranslate.START";
     public static final String ACTION_STOP = "com.dunggio.gametranslate.STOP";
+    public static final String ACTION_REFRESH = "com.dunggio.gametranslate.REFRESH";
+    public static final String EXTRA_MODE = "translation_mode";
+    public static final String PREF_MODE = "translation_mode";
+    public static final String MODE_CAPTION = "caption";
+    public static final String MODE_MANUAL = "manual";
     public static final String EXTRA_RESULT_CODE = "projection_result_code";
     public static final String EXTRA_RESULT_DATA = "projection_result_data";
     public static final String PREFS_NAME = "game_translate_status";
@@ -81,9 +86,9 @@ public class GameTranslateService extends Service {
     // Chi giu overlay an khoang 3 khung hinh, thay vi 110 ms.
     private static final long HIDE_BEFORE_CAPTURE_MS = 50;
     private static final int EMPTY_OCR_GRACE_SCANS = 1;
-    private static final int LABEL_POSITION_TOLERANCE_DP = 8;
     private static final float OCR_SCALE = 0.82f;
     private static final int MAX_LINES = 12;
+    private static final int MAX_CAPTION_LINES = 3;
     private static final int MAX_IN_FLIGHT = 4;
     private static final int MAX_CACHED_LINES = 300;
     private static final long TRANSLATE_TIMEOUT_MS = 16000;
@@ -118,6 +123,9 @@ public class GameTranslateService extends Service {
 
     private WindowManager windowManager;
     private FrameLayout overlayRoot;
+    private FloatingOverlayView floatingView;
+    private String translationMode = MODE_CAPTION;
+    private boolean manualRefreshQueued;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
@@ -191,7 +199,13 @@ public class GameTranslateService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_REFRESH.equals(intent.getAction())) {
+            requestManualRefresh();
+            return START_NOT_STICKY;
+        }
         if (!ACTION_START.equals(intent.getAction()) || running) return START_NOT_STICKY;
+        translationMode = MODE_MANUAL.equals(intent.getStringExtra(EXTRA_MODE))
+                ? MODE_MANUAL : MODE_CAPTION;
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
         Intent permission;
@@ -229,7 +243,9 @@ public class GameTranslateService extends Service {
                     .addOnSuccessListener(ignored -> {
                         if (!running) return;
                         modelsReady = true;
-                        updateNotification("Đang dịch chữ trong game — nhấn Dừng để tắt");
+                        updateNotification(isCaptionMode()
+                                ? "Phụ đề nổi tự động — kéo khung dịch để di chuyển"
+                                : "Dịch đúng vị trí — bấm ⟳ Dịch để làm mới");
                         handler.post(scanRunnable);
                     })
                     .addOnFailureListener(error -> {
@@ -261,13 +277,21 @@ public class GameTranslateService extends Service {
         Intent stop = new Intent(this, GameTranslateService.class).setAction(ACTION_STOP);
         PendingIntent stopAction = PendingIntent.getService(this, 0, stop,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_search)
-                .setContentTitle("GameTranslate VI")
+                .setContentTitle("GameTranslate VI — " +
+                        (isCaptionMode() ? "Phụ đề nổi" : "Dịch đúng vị trí"))
                 .setContentText(text)
-                .setOngoing(true)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dừng dịch", stopAction)
-                .build();
+                .setOngoing(true);
+        if (!isCaptionMode()) {
+            Intent refresh = new Intent(this, GameTranslateService.class)
+                    .setAction(ACTION_REFRESH);
+            PendingIntent refreshAction = PendingIntent.getService(this, 1, refresh,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            builder.addAction(android.R.drawable.ic_menu_search, "Làm mới", refreshAction);
+        }
+        return builder.addAction(android.R.drawable.ic_menu_close_clear_cancel,
+                "Dừng dịch", stopAction).build();
     }
 
     private void updateNotification(String text) {
@@ -317,28 +341,51 @@ public class GameTranslateService extends Service {
         return params;
     }
 
+    private boolean isCaptionMode() {
+        return MODE_CAPTION.equals(translationMode);
+    }
+
+    private void requestManualRefresh() {
+        if (!running || !modelsReady || isCaptionMode()) return;
+        if (scanInProgress) {
+            manualRefreshQueued = true;
+            return;
+        }
+        handler.removeCallbacks(scanRunnable);
+        handler.post(scanRunnable);
+    }
+
     private void createOverlay() {
         DisplayMetrics metrics = screenMetrics();
         overlayWidth = metrics.widthPixels;
         overlayHeight = metrics.heightPixels;
-        overlayRoot = new FrameLayout(this);
-        overlayRoot.setClipChildren(false);
-        overlayRoot.setClipToPadding(false);
-        windowManager.addView(overlayRoot, overlayParams(overlayWidth, overlayHeight));
+        if (!isCaptionMode()) {
+            // Chi che do thu cong moi dung nhan dich theo toa do tren toan man hinh.
+            overlayRoot = new FrameLayout(this);
+            overlayRoot.setClipChildren(false);
+            overlayRoot.setClipToPadding(false);
+            windowManager.addView(overlayRoot, overlayParams(overlayWidth, overlayHeight));
+        }
+        // Cua so nho co the keo: caption tu dong hoac nut lam moi thu cong.
+        floatingView = new FloatingOverlayView(this, windowManager,
+                isCaptionMode(), this::requestManualRefresh);
+        floatingView.show();
     }
 
     private void updateCaptureAndOverlaySize() {
         DisplayMetrics metrics = screenMetrics();
-        if (overlayRoot != null &&
-                (overlayWidth != metrics.widthPixels || overlayHeight != metrics.heightPixels)) {
+        if (overlayWidth != metrics.widthPixels || overlayHeight != metrics.heightPixels) {
             overlayWidth = metrics.widthPixels;
             overlayHeight = metrics.heightPixels;
             currentLines.clear();
             renderedLabels.clear();
             consecutiveEmptyOcrScans = 0;
-            overlayRoot.removeAllViews();
-            windowManager.updateViewLayout(
-                    overlayRoot, overlayParams(overlayWidth, overlayHeight));
+            if (overlayRoot != null) {
+                overlayRoot.removeAllViews();
+                windowManager.updateViewLayout(
+                        overlayRoot, overlayParams(overlayWidth, overlayHeight));
+            }
+            if (floatingView != null) floatingView.resizeDisplay(overlayWidth, overlayHeight);
         }
 
         // Trước Android 14 không có callback kích thước nội dung được chụp.
@@ -428,9 +475,13 @@ public class GameTranslateService extends Service {
         final Image captured = image;
         final int sourceWidth = captureWidth;
         final int sourceHeight = captureHeight;
+        final int displayWidth = overlayWidth;
+        final int displayHeight = overlayHeight;
+        // Bo ca khung phu de va nut Lam moi khoi OCR de khong tu dich chinh minh.
+        final Rect excluded = floatingView != null ? floatingView.getBounds() : null;
         try {
-            imageWorker.execute(() ->
-                    decodeFrameOnWorker(captured, sourceWidth, sourceHeight, scanId));
+            imageWorker.execute(() -> decodeFrameOnWorker(captured, sourceWidth,
+                    sourceHeight, scanId, excluded, displayWidth, displayHeight));
         } catch (RejectedExecutionException error) {
             captured.close();
             if (running) reportOcrError(error);
@@ -438,7 +489,8 @@ public class GameTranslateService extends Service {
         }
     }
 
-    private Bitmap scaledBitmapFromImage(Image image, int width, int height) {
+    private Bitmap scaledBitmapFromImage(Image image, int width, int height,
+                                         Rect excluded, int displayWidth, int displayHeight) {
         Image.Plane plane = image.getPlanes()[0];
         int stride = plane.getRowStride();
         int pixelStride = plane.getPixelStride();
@@ -456,9 +508,21 @@ public class GameTranslateService extends Service {
             Bitmap small = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888);
             try {
                 Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
-                new Canvas(small).drawBitmap(padded,
-                        new Rect(0, 0, width, height),
+                Canvas canvas = new Canvas(small);
+                canvas.drawBitmap(padded, new Rect(0, 0, width, height),
                         new Rect(0, 0, outputWidth, outputHeight), filter);
+                // Panel phu de van hien tren man hinh, nhung vung pixel nay
+                // khong duoc OCR. Khong can an/hien panel de lay anh sach.
+                if (excluded != null && displayWidth > 0 && displayHeight > 0) {
+                    float sx = outputWidth / (float) displayWidth;
+                    float sy = outputHeight / (float) displayHeight;
+                    Paint mask = new Paint();
+                    mask.setColor(Color.BLACK);
+                    canvas.drawRect(Math.max(0, excluded.left * sx - 4),
+                            Math.max(0, excluded.top * sy - 4),
+                            Math.min(outputWidth, excluded.right * sx + 4),
+                            Math.min(outputHeight, excluded.bottom * sy + 4), mask);
+                }
                 return small;
             } catch (RuntimeException | OutOfMemoryError error) {
                 small.recycle();
@@ -469,11 +533,13 @@ public class GameTranslateService extends Service {
         }
     }
 
-    private void decodeFrameOnWorker(Image image, int width, int height, int scanId) {
+    private void decodeFrameOnWorker(Image image, int width, int height, int scanId,
+                                     Rect excluded, int displayWidth, int displayHeight) {
         Bitmap bitmap = null;
         Throwable failure = null;
         try {
-            bitmap = scaledBitmapFromImage(image, width, height);
+            bitmap = scaledBitmapFromImage(image, width, height,
+                    excluded, displayWidth, displayHeight);
         } catch (RuntimeException | OutOfMemoryError error) {
             failure = error;
         } finally {
@@ -540,6 +606,7 @@ public class GameTranslateService extends Service {
         List<RecognizedLine> candidates = new ArrayList<>();
         float scaleX = overlayWidth / (float) ocrWidth;
         float scaleY = overlayHeight / (float) ocrHeight;
+        Rect panelBounds = floatingView != null ? floatingView.getBounds() : null;
         for (Text.TextBlock block : recognized.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 String original = line.getText().trim();
@@ -549,6 +616,7 @@ public class GameTranslateService extends Service {
                 Rect position = new Rect(
                         Math.round(box.left * scaleX), Math.round(box.top * scaleY),
                         Math.round(box.right * scaleX), Math.round(box.bottom * scaleY));
+                if (panelBounds != null && Rect.intersects(panelBounds, position)) continue;
                 candidates.add(new RecognizedLine(original, position));
             }
         }
@@ -638,8 +706,11 @@ public class GameTranslateService extends Service {
     }
 
     private void refreshOverlay() {
+        if (isCaptionMode()) {
+            refreshCaption();
+            return;
+        }
         if (overlayRoot == null) return;
-        List<Rect> occupied = new ArrayList<>();
         Set<String> activeKeys = new HashSet<>();
         Map<String, Integer> repeated = new HashMap<>();
 
@@ -659,61 +730,27 @@ public class GameTranslateService extends Service {
                 label.setTextColor(Color.WHITE);
                 label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 label.setMaxLines(4);
-                label.setPadding(dp(5), dp(3), dp(5), dp(3));
+                label.setPadding(dp(2), dp(1), dp(2), dp(1));
                 GradientDrawable background = new GradientDrawable();
                 background.setColor(Color.rgb(22, 34, 54));
-                background.setCornerRadius(dp(5));
+                background.setCornerRadius(dp(3));
                 label.setBackground(background);
             }
             if (!translated.contentEquals(label.getText())) label.setText(translated);
 
-            int x = Math.max(0, Math.min(overlayWidth - dp(84), line.bounds.left));
-            int availableWidth = Math.max(1, overlayWidth - x - dp(4));
-            int wantedWidth = Math.max(dp(160), line.bounds.width() + dp(80));
-            int width = Math.min(availableWidth, wantedWidth);
-            label.setMaxWidth(width);
-            label.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            int labelWidth = label.getMeasuredWidth();
-            int labelHeight = label.getMeasuredHeight();
-            int y = Math.max(0, Math.min(overlayHeight - labelHeight, line.bounds.top));
-
-            for (int attempt = 0; attempt < occupied.size() + 1; attempt++) {
-                Rect next = new Rect(x, y, x + labelWidth, y + labelHeight);
-                Rect collision = null;
-                for (Rect placed : occupied) {
-                    if (Rect.intersects(next, placed)) {
-                        collision = placed;
-                        break;
-                    }
-                }
-                if (collision == null) break;
-                int below = collision.bottom + dp(2);
-                int above = collision.top - labelHeight - dp(2);
-                if (below + labelHeight <= overlayHeight) y = below;
-                else if (above >= 0) y = above;
-                else break;
-            }
+            // Gan dung toa do goc: khong day nhan len/xuong de tranh va cham.
+            // Neu ban dich dai hon chu Anh, no co the tran sang phai/xuong duoi.
+            int x = Math.max(0, Math.min(overlayWidth - 1, line.bounds.left));
+            int y = Math.max(0, Math.min(overlayHeight - 1, line.bounds.top));
+            int availableWidth = Math.max(1, overlayWidth - x - dp(2));
+            int wantedWidth = Math.max(dp(160), line.bounds.width() + dp(40));
+            label.setMaxWidth(Math.min(availableWidth, wantedWidth));
 
             FrameLayout.LayoutParams childParams = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
-            if (!newLabel) {
-                FrameLayout.LayoutParams previous =
-                        (FrameLayout.LayoutParams) label.getLayoutParams();
-                int tolerance = dp(LABEL_POSITION_TOLERANCE_DP);
-                // Gia tri OCR giao dong vai pixel: giu nguyen toa do cu.
-                if (previous != null &&
-                        Math.abs(previous.leftMargin - x) < tolerance &&
-                        Math.abs(previous.topMargin - y) < tolerance) {
-                    x = previous.leftMargin;
-                    y = previous.topMargin;
-                }
-            }
             childParams.leftMargin = x;
             childParams.topMargin = y;
-            occupied.add(new Rect(x, y, x + labelWidth, y + labelHeight));
-
             if (newLabel) {
                 renderedLabels.put(key, label);
                 overlayRoot.addView(label, childParams);
@@ -726,7 +763,6 @@ public class GameTranslateService extends Service {
             }
         }
 
-        // Chi bo nhan khong con phu hop; khong removeAllViews moi lan OCR.
         Iterator<Map.Entry<String, TextView>> iterator = renderedLabels.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<String, TextView> entry = iterator.next();
@@ -737,11 +773,52 @@ public class GameTranslateService extends Service {
         }
     }
 
+    private void refreshCaption() {
+        if (floatingView == null) return;
+        List<RecognizedLine> ready = new ArrayList<>();
+        for (RecognizedLine line : currentLines) {
+            String translated = translationCache.get(line.original);
+            if (translated == null || translated.trim().isEmpty()) continue;
+            ready.add(line);
+            if (ready.size() >= MAX_CAPTION_LINES) break;
+        }
+        if (ready.isEmpty()) {
+            floatingView.updateCaption(currentLines.isEmpty()
+                    ? "Chưa thấy chữ tiếng Anh."
+                    : "Đang dịch chữ tiếng Anh...");
+            return;
+        }
+        // Chon theo do uu tien, nhung hien thi theo thu tu doc tren man hinh.
+        ready.sort((a, b) -> {
+            int vertical = Integer.compare(a.bounds.top, b.bounds.top);
+            return vertical != 0 ? vertical : Integer.compare(a.bounds.left, b.bounds.left);
+        });
+        StringBuilder caption = new StringBuilder();
+        for (RecognizedLine line : ready) {
+            String translated = translationCache.get(line.original);
+            if (translated == null) continue;
+            String clean = translated.replace('\n', ' ').replace('\r', ' ').trim();
+            if (clean.isEmpty()) continue;
+            if (caption.length() > 0) caption.append("\n");
+            caption.append("• ").append(clean);
+        }
+        floatingView.updateCaption(caption.length() == 0
+                ? "Đang dịch chữ tiếng Anh..." : caption.toString());
+    }
+
     private void finishScan(int scanId) {
         if (scanId != frameId) return;
         scanInProgress = false;
         if (!running || !modelsReady) return;
         handler.removeCallbacks(scanRunnable);
+        if (!isCaptionMode()) {
+            // Khong lap tu dong: giu nguyen nhan dich den khi nguoi dung bam Lam moi.
+            if (manualRefreshQueued) {
+                manualRefreshQueued = false;
+                handler.post(scanRunnable);
+            }
+            return;
+        }
         long waitMs = consecutiveOcrErrors >= 3 ? 6000 : SCAN_INTERVAL_MS;
         handler.postDelayed(scanRunnable, waitMs);
     }
@@ -767,6 +844,14 @@ public class GameTranslateService extends Service {
         }
         translationTimeouts.clear();
         inFlightTranslations.clear();
+        if (floatingView != null) {
+            try {
+                floatingView.remove();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Khong thao duoc khung noi", error);
+            }
+            floatingView = null;
+        }
         if (overlayRoot != null) {
             try {
                 windowManager.removeView(overlayRoot);

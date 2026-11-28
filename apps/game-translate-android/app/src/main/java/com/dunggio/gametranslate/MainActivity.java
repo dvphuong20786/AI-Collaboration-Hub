@@ -17,6 +17,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -44,12 +46,37 @@ public class MainActivity extends Activity {
                 "• Không cần root và không sửa game.\n" +
                 "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
+                "• Chế độ Phụ đề nổi không nháy, kéo tiêu đề để di chuyển.\n" +
+                "• Chế độ Đúng vị trí: nhấn nút ⟳ Dịch khi muốn làm mới.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
                 "Tác giả: phuongdv · Liên hệ: 0855550200");
         description.setTextSize(16);
         description.setTextColor(Color.rgb(58, 68, 78));
         description.setPadding(0, dp(18), 0, dp(24));
         content.addView(description);
+
+        TextView modeTitle = new TextView(this);
+        modeTitle.setText("CHỌN CÁCH HIỂN THỊ BẢN DỊCH");
+        modeTitle.setTextColor(Color.rgb(20, 34, 52));
+        modeTitle.setTextSize(15);
+        modeTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        content.addView(modeTitle);
+
+        RadioGroup modeGroup = new RadioGroup(this);
+        modeGroup.setOrientation(RadioGroup.VERTICAL);
+        RadioButton captionOption = new RadioButton(this);
+        captionOption.setId(View.generateViewId());
+        captionOption.setText("Phụ đề nổi — tự dịch liên tục, không nháy (mặc định)");
+        RadioButton manualOption = new RadioButton(this);
+        manualOption.setId(View.generateViewId());
+        manualOption.setText("Đúng vị trí — bấm nút ⟳ Dịch để làm mới");
+        modeGroup.addView(captionOption);
+        modeGroup.addView(manualOption);
+        String selectedMode = getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                .getString(GameTranslateService.PREF_MODE, GameTranslateService.MODE_CAPTION);
+        modeGroup.check(GameTranslateService.MODE_MANUAL.equals(selectedMode)
+                ? manualOption.getId() : captionOption.getId());
+        content.addView(modeGroup);
 
         Button start = new Button(this);
         start.setText("Bắt đầu dịch Anh → Việt");
@@ -70,6 +97,13 @@ public class MainActivity extends Activity {
         status.setTextColor(Color.rgb(91, 107, 124));
         status.setPadding(0, dp(18), 0, 0);
         content.addView(status);
+        modeGroup.setOnCheckedChangeListener((group, selectedId) -> {
+            String mode = selectedId == manualOption.getId()
+                    ? GameTranslateService.MODE_MANUAL : GameTranslateService.MODE_CAPTION;
+            getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putString(GameTranslateService.PREF_MODE, mode).apply();
+            status.setText("Đã chọn chế độ mới. Nếu đang dịch, hãy Dừng rồi Bắt đầu lại.");
+        });
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(content);
@@ -141,6 +175,10 @@ public class MainActivity extends Activity {
         service.setAction(GameTranslateService.ACTION_START);
         service.putExtra(GameTranslateService.EXTRA_RESULT_CODE, resultCode);
         service.putExtra(GameTranslateService.EXTRA_RESULT_DATA, data);
+        service.putExtra(GameTranslateService.EXTRA_MODE,
+                getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                        .getString(GameTranslateService.PREF_MODE,
+                                GameTranslateService.MODE_CAPTION));
         try {
             getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                     .edit().remove(GameTranslateService.PREF_LAST_ERROR).apply();
