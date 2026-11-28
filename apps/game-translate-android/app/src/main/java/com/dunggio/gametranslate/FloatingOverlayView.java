@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -25,9 +26,11 @@ final class FloatingOverlayView {
     private final WindowManager windowManager;
     private final View root;
     private final TextView captionText;
+    private final TextView refreshButton;
     private final TextView toggleButton;
     private final TextView settingsButton;
     private final LinearLayout settingsPanel;
+    private final TextView noiDungDocDayDu;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
@@ -84,9 +87,11 @@ final class FloatingOverlayView {
             captionText.setPadding(dp(context, 3), 0, dp(context, 3), 0);
             container.addView(captionText);
             root = container;
+            refreshButton = null;
             toggleButton = null;
             settingsButton = null;
             settingsPanel = null;
+            noiDungDocDayDu = null;
         } else {
             SharedPreferences prefs = context.getSharedPreferences(
                     GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -97,10 +102,9 @@ final class FloatingOverlayView {
 
             LinearLayout manualRoot = new LinearLayout(context);
             manualRoot.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout toolbar = new LinearLayout(context);
-            toolbar.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout controls = new LinearLayout(context);
             controls.setOrientation(LinearLayout.VERTICAL);
+            controls.setGravity(Gravity.CENTER_HORIZONTAL);
 
             TextView refresh = new TextView(context);
             refresh.setText("⟳ Dịch");
@@ -133,8 +137,6 @@ final class FloatingOverlayView {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             toggleParams.topMargin = dp(context, 2);
             controls.addView(toggle, toggleParams);
-            toolbar.addView(controls);
-
             TextView settings = new TextView(context);
             settings.setText("⚙");
             settings.setContentDescription("Mở hoặc đóng cài đặt trực tiếp trên game");
@@ -145,16 +147,17 @@ final class FloatingOverlayView {
             settings.setPadding(dp(context, 4), dp(context, 3),
                     dp(context, 4), dp(context, 3));
             GradientDrawable gearBackground = new GradientDrawable();
-            gearBackground.setColor(Color.argb(190, 25, 40, 61));
             gearBackground.setCornerRadius(dp(context, 8));
             settings.setBackground(gearBackground);
             settings.setOnTouchListener(this::handleTouch);
             LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            gearParams.leftMargin = dp(context, 3);
-            toolbar.addView(settings, gearParams);
-            manualRoot.addView(toolbar);
+            gearParams.bottomMargin = dp(context, 2);
+            controls.addView(settings, 0, gearParams);
+            manualRoot.addView(controls, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
 
             LinearLayout options = new LinearLayout(context);
             options.setOrientation(LinearLayout.VERTICAL);
@@ -194,15 +197,46 @@ final class FloatingOverlayView {
             sizeBar.setProgress(currentSize);
             options.addView(sizeBar);
 
-            // Chi doi do trong suot NEN, chu va nut bam van sac net.
+            // Nhãn tại vị trí gốc có thể bị rút gọn để tránh che game.
+            // Người chơi vẫn đọc được toàn văn ngay trong bảng ⚙ khi cần.
+            TextView nutDocDayDu = new TextView(context);
+            nutDocDayDu.setText("▸ Đọc toàn bộ bản dịch");
+            nutDocDayDu.setContentDescription("Mở bản dịch đầy đủ không bị cắt chữ");
+            nutDocDayDu.setTextColor(Color.rgb(159, 218, 255));
+            nutDocDayDu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            nutDocDayDu.setPadding(0, dp(context, 7), 0, dp(context, 3));
+            options.addView(nutDocDayDu);
+
+            ScrollView khungDocDayDu = new ScrollView(context);
+            khungDocDayDu.setVisibility(View.GONE);
+            LinearLayout.LayoutParams khungParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 76));
+            options.addView(khungDocDayDu, khungParams);
+            TextView noiDung = new TextView(context);
+            noiDung.setText("Chưa có bản dịch. Hãy bấm ⟳ Dịch.");
+            noiDung.setTextColor(Color.WHITE);
+            noiDung.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            noiDung.setPadding(dp(context, 2), dp(context, 2),
+                    dp(context, 2), dp(context, 5));
+            khungDocDayDu.addView(noiDung);
+            nutDocDayDu.setOnClickListener(v -> {
+                boolean dangMo = khungDocDayDu.getVisibility() != View.VISIBLE;
+                khungDocDayDu.setVisibility(dangMo ? View.VISIBLE : View.GONE);
+                nutDocDayDu.setText(dangMo ? "▾ Thu gọn bản dịch" : "▸ Đọc toàn bộ bản dịch");
+                manualRoot.post(this::ensureInDisplay);
+            });
+
+            // Chỉ đổi độ trong suốt nền của cả ba nút; chữ/icon vẫn sắc nét.
             int opacity = Math.round(255f * (100 - transparency) / 100f);
             background.setColor(Color.argb(opacity, 22, 34, 54));
             toggleBackground.setColor(Color.argb(opacity, 44, 65, 86));
+            gearBackground.setColor(Color.argb(opacity, 25, 40, 61));
             opacityBar.setOnSeekBarChangeListener(seekListener(progress -> {
                 int adjusted = Math.max(0, Math.min(85, progress));
                 int alpha = Math.round(255f * (100 - adjusted) / 100f);
                 background.setColor(Color.argb(alpha, 22, 34, 54));
                 toggleBackground.setColor(Color.argb(alpha, 44, 65, 86));
+                gearBackground.setColor(Color.argb(alpha, 25, 40, 61));
                 opacityLabel.setText("Nền nút trong suốt: " + adjusted + "%");
                 prefs.edit().putInt(
                         GameTranslateService.PREF_CONTROL_TRANSPARENCY, adjusted).apply();
@@ -215,9 +249,11 @@ final class FloatingOverlayView {
                         GameTranslateService.PREF_TEXT_SIZE_PERCENT, adjusted).apply();
             }));
 
+            refreshButton = refresh;
             toggleButton = toggle;
             settingsButton = settings;
             settingsPanel = options;
+            noiDungDocDayDu = noiDung;
             root = manualRoot;
             captionText = null;
         }
@@ -271,9 +307,16 @@ final class FloatingOverlayView {
     }
 
     void updateTranslationVisibility(boolean visible) {
+        if (!visible && settingsPanel != null) {
+            settingsPanel.setVisibility(View.GONE);
+            settingsButton.setText("⚙");
+        }
+        if (refreshButton != null) refreshButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (settingsButton != null) settingsButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (toggleButton != null) {
             toggleButton.setText(visible ? "Ẩn" : "Hiện");
         }
+        if (attached) root.post(this::ensureInDisplay);
     }
 
     void updateTextScale(float scale) {
@@ -288,6 +331,11 @@ final class FloatingOverlayView {
         if (captionText == null || !attached || text.contentEquals(captionText.getText())) return;
         captionText.setText(text);
         root.post(this::ensureInDisplay);
+    }
+
+    void capNhatBanDichDayDu(String text) {
+        if (noiDungDocDayDu == null || TextUtils.equals(noiDungDocDayDu.getText(), text)) return;
+        noiDungDocDayDu.setText(text);
     }
 
     Rect getBounds() {

@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -62,7 +63,6 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.regex.Pattern;
 
 /**
  * Chụp màn hình với sự đồng ý của người dùng, OCR rồi dịch Anh sang Việt tại máy.
@@ -89,6 +89,8 @@ public class GameTranslateService extends Service {
     private static final long SCAN_INTERVAL_MS = 1800;
     // Chi giu overlay an khoang 3 khung hinh, thay vi 110 ms.
     private static final long HIDE_BEFORE_CAPTURE_MS = 50;
+    private static final long WAIT_FOR_NEW_FRAME_MS = 65;
+    private static final int MAX_CAPTURE_ATTEMPTS = 4;
     private static final int EMPTY_OCR_GRACE_SCANS = 1;
     private static final float AUTO_OCR_SCALE = 0.82f;
     private static final int MAX_LINES = 12;
@@ -97,8 +99,7 @@ public class GameTranslateService extends Service {
     private static final int MAX_CACHED_LINES = 300;
     private static final long TRANSLATE_TIMEOUT_MS = 16000;
     private static final long TRANSLATE_RETRY_DELAY_MS = 12000;
-    private static final Pattern HAS_ENGLISH =
-            Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
+    private static final int SO_LAN_DICH_TOI_DA = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(task -> {
@@ -124,6 +125,14 @@ public class GameTranslateService extends Service {
             };
     private final List<RecognizedLine> currentLines = new ArrayList<>();
     private final Runnable scanRunnable = this::beginScan;
+    private final Runnable lichThuLaiDich = this::requestPendingTranslations;
+    private final Map<String, Integer> soLanDaThuDich =
+            new LinkedHashMap<String, Integer>(100, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
+                    return size() > 100;
+                }
+            };
 
     private WindowManager windowManager;
     private FrameLayout overlayRoot;
@@ -188,6 +197,7 @@ public class GameTranslateService extends Service {
                 if (!running) return;
                 targetCaptureWidth = width;
                 targetCaptureHeight = height;
+                capNhatKichThuocLopPhu();
             });
         }
     };
@@ -215,6 +225,15 @@ public class GameTranslateService extends Service {
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(
                 CHANNEL_ID, "Dịch chữ trong game", NotificationManager.IMPORTANCE_LOW));
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Dù chưa bấm Dịch, nút nổi phải nằm trong màn hình mới sau khi xoay máy.
+        handler.post(() -> {
+            if (running) capNhatKichThuocLopPhu();
+        });
     }
 
     @Override
@@ -360,7 +379,8 @@ public class GameTranslateService extends Service {
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        // Chỉ có MỘT cửa sổ overlay, alpha < 0.8 để Android 12+ cho chạm xuyên.
+        // Lớp nhãn xuyên chạm; cụm nút là cửa sổ riêng chỉ nhận chạm tại nút.
+        // Alpha < 0.8 để Android 12+ cho chạm xuyên qua lớp nhãn.
         params.alpha = 0.75f;
         return params;
     }
@@ -376,6 +396,10 @@ public class GameTranslateService extends Service {
 
     private void requestManualRefresh() {
         if (!running || !modelsReady || isCaptionMode()) return;
+        // Người dùng bấm Dịch lại thì cho phép thử lại cả đoạn từng lỗi quá số lần.
+        handler.removeCallbacks(lichThuLaiDich);
+        translationRetryAt.clear();
+        soLanDaThuDich.clear();
         // Bam Dich luc dang an: hien lai nhan truoc khi quet, de doc ket qua moi.
         if (!labelsVisible) setLabelsVisible(true);
         if (scanInProgress) {
@@ -420,9 +444,15 @@ public class GameTranslateService extends Service {
         floatingView.show();
     }
 
-    private void updateCaptureAndOverlaySize() {
+    private void capNhatKichThuocLopPhu() {
         DisplayMetrics metrics = screenMetrics();
         if (overlayWidth != metrics.widthPixels || overlayHeight != metrics.heightPixels) {
+            // Bỏ khung OCR cũ để không đưa tọa độ hướng cũ lên màn hình mới.
+            frameId++;
+            scanInProgress = false;
+            manualRefreshQueued = false;
+            if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
+            pendingCapture = null;
             overlayWidth = metrics.widthPixels;
             overlayHeight = metrics.heightPixels;
             currentLines.clear();
@@ -432,9 +462,23 @@ public class GameTranslateService extends Service {
                 overlayRoot.removeAllViews();
                 windowManager.updateViewLayout(
                         overlayRoot, overlayParams(overlayWidth, overlayHeight));
+                // Quét cũ có thể đang ẩn lớp chữ; không để INVISIBLE vĩnh viễn.
+                overlayRoot.setVisibility(labelsVisible ? View.VISIBLE : View.INVISIBLE);
             }
             if (floatingView != null) floatingView.resizeDisplay(overlayWidth, overlayHeight);
+            if (isCaptionMode() && floatingView != null) {
+                floatingView.updateCaption("Đang nhận dạng chữ tiếng Anh...");
+            }
+            if (modelsReady && isCaptionMode()) {
+                handler.removeCallbacks(scanRunnable);
+                handler.post(scanRunnable);
+            }
         }
+    }
+
+    private void updateCaptureAndOverlaySize() {
+        capNhatKichThuocLopPhu();
+        DisplayMetrics metrics = screenMetrics();
 
         // Trước Android 14 không có callback kích thước nội dung được chụp.
         if (Build.VERSION.SDK_INT < 34) {
@@ -499,27 +543,37 @@ public class GameTranslateService extends Service {
                 }
             }
         }
-        pendingCapture = () -> captureFrame(scanId);
+        pendingCapture = () -> captureFrame(scanId, 0);
         handler.postDelayed(pendingCapture, hasVisibleLabels ? HIDE_BEFORE_CAPTURE_MS : 0);
     }
 
-    private void captureFrame(int scanId) {
+    private void captureFrame(int scanId, int attempt) {
         pendingCapture = null;
         if (!running || scanId != frameId || imageReader == null) {
             finishScan(scanId);
             return;
         }
         Image image = null;
+        boolean failed = false;
         try {
             image = imageReader.acquireLatestImage();
         } catch (RuntimeException error) {
+            failed = true;
             reportOcrError(error);
-        } finally {
-            // Khôi phục lớp phủ ngay sau acquire, không chờ OCR/dịch.
-            if (overlayRoot != null) overlayRoot.setVisibility(
-                    labelsVisible ? View.VISIBLE : View.INVISIBLE);
         }
+        if (image == null && !failed && attempt + 1 < MAX_CAPTURE_ATTEMPTS) {
+            // Sau khi xoay máy/đổi Surface, khung đầu tiên có thể chưa tới.
+            // Chờ một ít, không kết thúc lượt quét thủ công quá sớm.
+            pendingCapture = () -> captureFrame(scanId, attempt + 1);
+            handler.postDelayed(pendingCapture, WAIT_FOR_NEW_FRAME_MS);
+            return;
+        }
+        // Khôi phục lớp phủ ngay sau khi lấy được ảnh (hoặc hết lượt chờ).
+        if (overlayRoot != null) overlayRoot.setVisibility(
+                labelsVisible ? View.VISIBLE : View.INVISIBLE);
         if (image == null) {
+            if (!failed) reportOcrError(new IllegalStateException(
+                    "Chưa nhận được khung hình từ MediaProjection"));
             finishScan(scanId);
             return;
         }
@@ -665,8 +719,8 @@ public class GameTranslateService extends Service {
             for (Text.Line line : block.getLines()) {
                 String original = line.getText().trim();
                 Rect box = line.getBoundingBox();
-                if (box == null || original.length() < 3 || original.length() > 180 ||
-                        !HAS_ENGLISH.matcher(original).matches()) continue;
+                if (box == null || !OcrQualityPolicy.chapNhanDong(
+                        original, line.getConfidence())) continue;
                 Rect position = new Rect(
                         Math.round(box.left * scaleX), Math.round(box.top * scaleY),
                         Math.round(box.right * scaleX), Math.round(box.bottom * scaleY));
@@ -707,24 +761,29 @@ public class GameTranslateService extends Service {
     }
 
     private void requestPendingTranslations() {
+        handler.removeCallbacks(lichThuLaiDich);
         if (!running || !modelsReady || currentLines.isEmpty()) return;
         List<String> visible = new ArrayList<>(currentLines.size());
         for (RecognizedLine line : currentLines) visible.add(line.original);
+        long nowMs = SystemClock.elapsedRealtime();
         List<String> ready = TranslationQueuePolicy.selectPending(
                 visible, translationCache.keySet(), inFlightTranslations,
-                translationRetryAt, SystemClock.elapsedRealtime(), MAX_IN_FLIGHT);
+                translationRetryAt, nowMs, MAX_IN_FLIGHT);
         for (String original : ready) requestTranslation(original);
+        long delayMs = TranslationQueuePolicy.tinhThoiGianChoThuLai(visible,
+                translationCache.keySet(), inFlightTranslations, translationRetryAt, nowMs);
+        if (delayMs > 0) handler.postDelayed(lichThuLaiDich, delayMs);
     }
 
     private void requestTranslation(String original) {
         inFlightTranslations.add(original);
+        soLanDaThuDich.put(original, soLanDaThuDich.getOrDefault(original, 0) + 1);
         Runnable timeout = new Runnable() {
             @Override
             public void run() {
                 if (translationTimeouts.get(original) != this) return;
                 releaseTranslationRequest(original, this);
-                translationRetryAt.put(original,
-                        SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
+                datLichThuLaiNeuCan(original);
                 // Không ghi nội dung OCR thực tế vào log vì có thể là dữ liệu cá nhân.
                 Log.w(TAG, "Dịch quá thời gian (độ dài " + original.length() + ")");
                 if (running && ++consecutiveTranslateErrors == 3) {
@@ -737,33 +796,58 @@ public class GameTranslateService extends Service {
         handler.postDelayed(timeout, TRANSLATE_TIMEOUT_MS);
         try {
             translator.translate(original)
-                    .addOnSuccessListener(value -> {
-                        // Ket qua den sau timeout khong duoc ghi de task moi.
-                        if (!running || translationTimeouts.get(original) != timeout ||
-                                value == null || value.trim().isEmpty()) return;
-                        consecutiveTranslateErrors = 0;
-                        translationRetryAt.remove(original);
-                        translationCache.put(original, value.trim());
-                        if (containsCurrentLine(original)) refreshOverlay();
-                    })
-                    .addOnFailureListener(error -> {
+                    .addOnCompleteListener(task -> {
+                        // Một callback duy nhất xử lý cả success/failure/cancel/empty.
+                        // Tránh vòng lặp dịch vô hạn khi ML Kit trả chuỗi rỗng.
                         if (!running || translationTimeouts.get(original) != timeout) return;
-                        Log.w(TAG, "Không dịch được một dòng (độ dài " +
-                                original.length() + ")", error);
-                        translationRetryAt.put(original,
-                                SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
-                        if (running && ++consecutiveTranslateErrors == 3) {
-                            rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
-                            updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
+                        try {
+                            String value = task.isSuccessful() ? task.getResult() : null;
+                            if (task.isSuccessful() &&
+                                    OcrQualityPolicy.chapNhanBanDich(original, value)) {
+                                consecutiveTranslateErrors = 0;
+                                translationRetryAt.remove(original);
+                                soLanDaThuDich.remove(original);
+                                translationCache.put(original, value.trim());
+                                if (containsCurrentLine(original)) refreshOverlay();
+                            } else if (task.isSuccessful() && value != null &&
+                                    !value.trim().isEmpty()) {
+                                // Kết quả bất thường: đừng vẽ đoạn rác lên game
+                                // và đừng gửi lại cùng đầu vào liên tục.
+                                translationRetryAt.put(original, Long.MAX_VALUE);
+                                Log.w(TAG, "Bỏ bản dịch dài bất thường (" +
+                                        original.length() + " -> " + value.length() + ")");
+                            } else {
+                                datLichThuLaiNeuCan(original);
+                                if (task.isCanceled()) {
+                                    Log.w(TAG, "Yêu cầu dịch bị hủy");
+                                } else if (task.getException() != null) {
+                                    Log.w(TAG, "Không dịch được đoạn (độ dài " +
+                                            original.length() + ")", task.getException());
+                                } else {
+                                    Log.w(TAG, "ML Kit trả bản dịch trống");
+                                }
+                                if (++consecutiveTranslateErrors == 3) {
+                                    rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
+                                    updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
+                                }
+                            }
+                        } finally {
+                            releaseTranslationRequest(original, timeout);
                         }
-                    })
-                    .addOnCompleteListener(task -> releaseTranslationRequest(original, timeout));
+                    });
         } catch (RuntimeException error) {
             releaseTranslationRequest(original, timeout);
-            translationRetryAt.put(original,
-                    SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS);
+            datLichThuLaiNeuCan(original);
             Log.w(TAG, "Lỗi gọi ML Kit Translation", error);
         }
+    }
+
+    private void datLichThuLaiNeuCan(String original) {
+        // Giới hạn hai lần xử lý để không gửi lại vô hạn khi model gặp lỗi cố định.
+        int attempts = soLanDaThuDich.getOrDefault(original, 0);
+        long when = attempts >= SO_LAN_DICH_TOI_DA
+                ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS;
+        translationRetryAt.put(original, when);
     }
 
     private void releaseTranslationRequest(String original, Runnable timeout) {
@@ -930,6 +1014,26 @@ public class GameTranslateService extends Service {
                 iterator.remove();
             }
         }
+        capNhatNoiDungDayDu();
+    }
+
+    private void capNhatNoiDungDayDu() {
+        if (floatingView == null || isCaptionMode()) return;
+        List<RecognizedLine> cacDoanTheoViTri = new ArrayList<>(currentLines);
+        cacDoanTheoViTri.sort((a, b) -> {
+            int order = Integer.compare(a.bounds.top, b.bounds.top);
+            return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
+        });
+        StringBuilder noiDungDayDu = new StringBuilder();
+        for (RecognizedLine line : cacDoanTheoViTri) {
+            String translated = translationCache.get(line.original);
+            if (translated == null || translated.trim().isEmpty() ||
+                    translated.equalsIgnoreCase(line.original)) continue;
+            if (noiDungDayDu.length() > 0) noiDungDayDu.append("\n\n");
+            noiDungDayDu.append("• ").append(translated.trim());
+        }
+        floatingView.capNhatBanDichDayDu(noiDungDayDu.length() == 0
+                ? "Chưa có bản dịch. Hãy bấm ⟳ Dịch." : noiDungDayDu.toString());
     }
 
     private void refreshCaption() {
@@ -999,6 +1103,7 @@ public class GameTranslateService extends Service {
         running = false;
         frameId++;
         handler.removeCallbacks(scanRunnable);
+        handler.removeCallbacks(lichThuLaiDich);
         if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
         imageWorker.shutdownNow();
         for (Runnable timeout : translationTimeouts.values()) {

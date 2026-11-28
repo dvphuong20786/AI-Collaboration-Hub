@@ -57,13 +57,23 @@ final class OcrParagraphGrouper {
                 int allowedGap = continuation
                         ? Math.max(maxVerticalGap, prior.originalLineHeight)
                         : Math.max(2, Math.min(maxVerticalGap,
-                                Math.round(prior.originalLineHeight * 0.65f)));
+                                Math.round(prior.originalLineHeight * 0.90f)));
                 // Titles / badges followed by other titles must stay separate.
                 boolean twoShortTitles = prior.lineCount == 1 &&
                         prior.text.length() <= 24 && next.text.length() <= 24 &&
                         !continuation;
+                // Chữ căn giữa có lề trái thay đổi khi dòng cuối ngắn hơn.
+                // Chỉ ghép nếu vùng chữ thực sự giao nhau và cùng một cột.
+                int horizontalOverlap = Math.min(prior.right, next.right) -
+                        Math.max(prior.left, next.left);
+                int narrowerWidth = Math.min(prior.right - prior.left,
+                        next.right - next.left);
+                boolean aligned = Math.abs(next.left - prior.left) <= maxHorizontalDrift ||
+                        Math.abs(next.right - prior.right) <= maxHorizontalDrift ||
+                        Math.abs((next.left + next.right) / 2 -
+                                (prior.left + prior.right) / 2) <= maxHorizontalDrift;
                 if (twoShortTitles || gap < -2 || gap > allowedGap ||
-                        Math.abs(next.left - prior.left) > maxHorizontalDrift ||
+                        !aligned || horizontalOverlap < Math.max(1, narrowerWidth / 3) ||
                         prior.text.length() + next.text.length() > 800) continue;
                 if (gap < closestGap) {
                     closest = i;
