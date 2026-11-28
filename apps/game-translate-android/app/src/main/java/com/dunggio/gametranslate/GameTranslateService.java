@@ -249,6 +249,13 @@ public class GameTranslateService extends Service {
                 });
                 return;
             }
+            if (GeminiKeyStore.PREF_SELECTED.equals(key)) {
+                handler.post(() -> {
+                    if (floatingView != null) floatingView.capNhatNguonDich(
+                            translationProvider);
+                });
+                return;
+            }
             if (PREF_TRANSLATION_PROVIDER.equals(key)) {
                 handler.post(() -> {
                     if (!running || isCaptionMode()) return;
@@ -1037,8 +1044,13 @@ public class GameTranslateService extends Service {
                             chuyenKeyKeTiepHoacOffline(project, model,
                                     "Google trả 429 cho project " + project);
                         } else {
+                            String detail = errorText != null && errorText.contains("HTTP 404")
+                                    && GeminiModelPolicy.MODE_FLASH.equals(model)
+                                    ? "Flash 2.5 không khả dụng với project này (404); " +
+                                            "hãy thử Flash-Lite 3.1"
+                                    : errorText;
                             translationPreferences.edit().putString(PREF_GEMINI_STATUS,
-                                    "Gemini lỗi: " + errorText +
+                                    "Gemini lỗi: " + detail +
                                     " — đang dùng ML Kit dự phòng").apply();
                             updateNotification("Gemini lỗi; tiếp tục dịch offline trên điện thoại.");
                         }

@@ -27,6 +27,13 @@ public final class GeminiProjectFileParserTest {
         check(map.size() == 2);
         check(key.equals(map.get("296197027462")));
         check(key.equals(map.get("my-project")));
+        check("45b724a1ec2f2472".equals(GeminiProjectFileParser.fingerprint(map)));
+        check(GeminiProjectFileParser.fingerprint(map).equals(
+                GeminiProjectFileParser.fingerprint(GeminiProjectFileParser.parse(
+                        "296197027462=" + key + "\nmy-project=" + key + "\n"))));
+        check(!GeminiProjectFileParser.fingerprint(map).equals(
+                GeminiProjectFileParser.fingerprint(GeminiProjectFileParser.parse(
+                        "296197027462=" + key + "\nmy-project=" + key + "2\n"))));
         reject("");
         reject("projectonly");
         reject("=notakey");
