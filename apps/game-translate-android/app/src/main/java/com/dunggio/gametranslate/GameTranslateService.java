@@ -90,6 +90,8 @@ public class GameTranslateService extends Service {
     private static final long SCAN_INTERVAL_MS = 1800;
     // Chi giu overlay an khoang 3 khung hinh, thay vi 110 ms.
     private static final long HIDE_BEFORE_CAPTURE_MS = 50;
+    private static final long WAIT_FOR_NEW_FRAME_MS = 65;
+    private static final int MAX_CAPTURE_ATTEMPTS = 4;
     private static final int EMPTY_OCR_GRACE_SCANS = 1;
     private static final float AUTO_OCR_SCALE = 0.82f;
     private static final int MAX_LINES = 12;
@@ -380,7 +382,8 @@ public class GameTranslateService extends Service {
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        // Chỉ có MỘT cửa sổ overlay, alpha < 0.8 để Android 12+ cho chạm xuyên.
+        // Lớp nhãn xuyên chạm; cụm nút là cửa sổ riêng chỉ nhận chạm tại nút.
+        // Alpha < 0.8 để Android 12+ cho chạm xuyên qua lớp nhãn.
         params.alpha = 0.75f;
         return params;
     }
@@ -462,6 +465,8 @@ public class GameTranslateService extends Service {
                 overlayRoot.removeAllViews();
                 windowManager.updateViewLayout(
                         overlayRoot, overlayParams(overlayWidth, overlayHeight));
+                // Quét cũ có thể đang ẩn lớp chữ; không để INVISIBLE vĩnh viễn.
+                overlayRoot.setVisibility(labelsVisible ? View.VISIBLE : View.INVISIBLE);
             }
             if (floatingView != null) floatingView.resizeDisplay(overlayWidth, overlayHeight);
             if (isCaptionMode() && floatingView != null) {
@@ -541,27 +546,37 @@ public class GameTranslateService extends Service {
                 }
             }
         }
-        pendingCapture = () -> captureFrame(scanId);
+        pendingCapture = () -> captureFrame(scanId, 0);
         handler.postDelayed(pendingCapture, hasVisibleLabels ? HIDE_BEFORE_CAPTURE_MS : 0);
     }
 
-    private void captureFrame(int scanId) {
+    private void captureFrame(int scanId, int attempt) {
         pendingCapture = null;
         if (!running || scanId != frameId || imageReader == null) {
             finishScan(scanId);
             return;
         }
         Image image = null;
+        boolean failed = false;
         try {
             image = imageReader.acquireLatestImage();
         } catch (RuntimeException error) {
+            failed = true;
             reportOcrError(error);
-        } finally {
-            // Khôi phục lớp phủ ngay sau acquire, không chờ OCR/dịch.
-            if (overlayRoot != null) overlayRoot.setVisibility(
-                    labelsVisible ? View.VISIBLE : View.INVISIBLE);
         }
+        if (image == null && !failed && attempt + 1 < MAX_CAPTURE_ATTEMPTS) {
+            // Sau khi xoay máy/đổi Surface, khung đầu tiên có thể chưa tới.
+            // Chờ một ít, không kết thúc lượt quét thủ công quá sớm.
+            pendingCapture = () -> captureFrame(scanId, attempt + 1);
+            handler.postDelayed(pendingCapture, WAIT_FOR_NEW_FRAME_MS);
+            return;
+        }
+        // Khôi phục lớp phủ ngay sau khi lấy được ảnh (hoặc hết lượt chờ).
+        if (overlayRoot != null) overlayRoot.setVisibility(
+                labelsVisible ? View.VISIBLE : View.INVISIBLE);
         if (image == null) {
+            if (!failed) reportOcrError(new IllegalStateException(
+                    "Chưa nhận được khung hình từ MediaProjection"));
             finishScan(scanId);
             return;
         }

@@ -27,6 +27,7 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
   không bị lớp phủ chặn.
 - [ ] Xoay ngang/dọc nhiều lần; OCR không bị lệch vùng chữ, không crash.
 - [ ] Kéo cụm nút nổi xuống sát đáy màn dọc, **không bấm Dịch**, rồi xoay ngang: nút vẫn nằm trong màn ngang và bấm được ngay. Lặp lại khi OCR đang chạy để kiểm tra kết quả cũ không vẽ sai tọa độ.
+- [ ] Bấm Dịch ngay sau khi xoay máy/đổi Surface: nếu `ImageReader` trả `null` ở khung đầu, app thử nhận thêm tối đa 3 lượt, không báo OCR rỗng rồi dừng vĩnh viễn trong chế độ manual. Hủy lượt quét khi xoay không để lớp chữ vô hình mãi.
 - [ ] Bấm Dừng từ thông báo, sau đó khởi động lại phiên chụp mới.
 - [ ] Tắt quyền chụp màn hình từ hệ thống; service dừng và gỡ overlay.
 - [ ] Từ chối quyền thông báo; vẫn có thể quay lại app để dừng dịch.
