@@ -26,7 +26,6 @@ final class FloatingOverlayView {
     private final WindowManager windowManager;
     private final View root;
     private final TextView captionText;
-    private final TextView refreshButton;
     private final TextView toggleButton;
     private final TextView settingsButton;
     private final LinearLayout settingsPanel;
@@ -87,7 +86,6 @@ final class FloatingOverlayView {
             captionText.setPadding(dp(context, 3), 0, dp(context, 3), 0);
             container.addView(captionText);
             root = container;
-            refreshButton = null;
             toggleButton = null;
             settingsButton = null;
             settingsPanel = null;
@@ -249,7 +247,6 @@ final class FloatingOverlayView {
                         GameTranslateService.PREF_TEXT_SIZE_PERCENT, adjusted).apply();
             }));
 
-            refreshButton = refresh;
             toggleButton = toggle;
             settingsButton = settings;
             settingsPanel = options;
@@ -311,7 +308,7 @@ final class FloatingOverlayView {
             settingsPanel.setVisibility(View.GONE);
             settingsButton.setText("⚙");
         }
-        if (refreshButton != null) refreshButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        // Nút Dịch luôn còn để quét mới, kể cả khi chữ dịch đang ẩn.
         if (settingsButton != null) settingsButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (toggleButton != null) {
             toggleButton.setText(visible ? "Ẩn" : "Hiện");

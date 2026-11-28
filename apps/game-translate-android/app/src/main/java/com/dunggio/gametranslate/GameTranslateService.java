@@ -400,8 +400,7 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(lichThuLaiDich);
         translationRetryAt.clear();
         soLanDaThuDich.clear();
-        // Bam Dich luc dang an: hien lai nhan truoc khi quet, de doc ket qua moi.
-        if (!labelsVisible) setLabelsVisible(true);
+        // Dịch và Ẩn/Hiện độc lập: quét lại không tự bật chữ đang được ẩn.
         if (scanInProgress) {
             manualRefreshQueued = true;
             return;
