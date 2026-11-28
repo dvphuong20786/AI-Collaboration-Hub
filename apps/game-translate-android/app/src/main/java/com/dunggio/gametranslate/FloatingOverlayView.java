@@ -310,15 +310,13 @@ final class FloatingOverlayView {
             root.post(this::ensureInDisplay);
         } else {
             // Bảng ⚙ mở rộng kích thước cửa sổ có thể bị ép khỏi mép màn.
-            // Đóng bảng phải trả cụm nút về neo cũ, không để Ẩn/Hiện bị nhảy.
-            root.post(() -> {
-                if (!attached) return;
-                params.x = clamp(settingsAnchorX, 0,
-                        Math.max(0, displayWidth - root.getWidth()));
-                params.y = clamp(settingsAnchorY, 0,
-                        Math.max(0, displayHeight - root.getHeight()));
-                windowManager.updateViewLayout(root, params);
-            });
+            // Đo cụm nút, không đo root cũ: root chưa kịp thu nhỏ khi post().
+            View controls = (View) toggleButton.getParent();
+            params.x = clamp(settingsAnchorX, 0,
+                    Math.max(0, displayWidth - controls.getWidth()));
+            params.y = clamp(settingsAnchorY, 0,
+                    Math.max(0, displayHeight - controls.getHeight()));
+            if (attached) windowManager.updateViewLayout(root, params);
         }
     }
 
@@ -443,8 +441,13 @@ final class FloatingOverlayView {
 
     private void ensureInDisplay() {
         if (!attached) return;
-        int width = Math.max(root.getWidth(), Math.max(params.width, 1));
-        int height = Math.max(root.getHeight(), 1);
+        // Sau khi đóng ⚙, root có thể còn giữ kích thước bảng ở frame cũ.
+        // Dùng kích thước cụm nút để không ép lại vị trí neo vừa khôi phục.
+        boolean settingsClosed = settingsPanel != null &&
+                settingsPanel.getVisibility() != View.VISIBLE;
+        View measured = settingsClosed ? (View) toggleButton.getParent() : root;
+        int width = Math.max(measured.getWidth(), Math.max(params.width, 1));
+        int height = Math.max(measured.getHeight(), 1);
         int x = clamp(params.x, 0, Math.max(0, displayWidth - width));
         int y = clamp(params.y, 0, Math.max(0, displayHeight - height));
         if (x != params.x || y != params.y) {
