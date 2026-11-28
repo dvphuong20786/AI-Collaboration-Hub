@@ -124,7 +124,7 @@ public class GameTranslateService extends Service {
     private WindowManager windowManager;
     private FrameLayout overlayRoot;
     private FloatingOverlayView floatingView;
-    private String translationMode = MODE_CAPTION;
+    private String translationMode = MODE_MANUAL;
     private boolean manualRefreshQueued;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -151,10 +151,16 @@ public class GameTranslateService extends Service {
     private static final class RecognizedLine {
         final String original;
         final Rect bounds;
+        final int sourceLineHeight;
 
         RecognizedLine(String original, Rect bounds) {
+            this(original, bounds, Math.max(1, bounds.height()));
+        }
+
+        RecognizedLine(String original, Rect bounds, int sourceLineHeight) {
             this.original = original;
             this.bounds = bounds;
+            this.sourceLineHeight = sourceLineHeight;
         }
     }
 
@@ -204,8 +210,8 @@ public class GameTranslateService extends Service {
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(intent.getAction()) || running) return START_NOT_STICKY;
-        translationMode = MODE_MANUAL.equals(intent.getStringExtra(EXTRA_MODE))
-                ? MODE_MANUAL : MODE_CAPTION;
+        translationMode = MODE_CAPTION.equals(intent.getStringExtra(EXTRA_MODE))
+                ? MODE_CAPTION : MODE_MANUAL;
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
         Intent permission;
@@ -620,6 +626,9 @@ public class GameTranslateService extends Service {
                 candidates.add(new RecognizedLine(original, position));
             }
         }
+        // Noi cac dong mo ta la bai bi xuong dong. Chi noi khi dong sau
+        // bat dau bang chu thuong/so va nam ngay ben duoi cung cot.
+        candidates = joinWrappedLines(candidates);
         candidates.sort(Comparator.comparingInt(this::lineScore).reversed());
         // OCR doi khi bo sot toan bo chu o mot khung hinh. Khong nhap nhay
         // xoa overlay chi vi mot lan quet rong.
@@ -630,6 +639,12 @@ public class GameTranslateService extends Service {
         consecutiveEmptyOcrScans = 0;
         currentLines.clear();
         currentLines.addAll(candidates.subList(0, Math.min(MAX_LINES, candidates.size())));
+        // Mau cau lenh game ro rang duoc dich bang tu dien nho, offline.
+        // Cac cau khac tiep tuc dung mo hinh ML Kit Anh -> Viet.
+        for (RecognizedLine line : currentLines) {
+            String reliable = GameTranslationRules.tryTranslate(line.original);
+            if (reliable != null) translationCache.put(line.original, reliable);
+        }
         refreshOverlay();
 
         for (RecognizedLine line : currentLines) {
@@ -641,6 +656,45 @@ public class GameTranslateService extends Service {
                     inFlightTranslations.size() >= MAX_IN_FLIGHT) continue;
             requestTranslation(original);
         }
+    }
+
+    private List<RecognizedLine> joinWrappedLines(List<RecognizedLine> source) {
+        source.sort((a, b) -> {
+            int order = Integer.compare(a.bounds.top, b.bounds.top);
+            return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
+        });
+        List<RecognizedLine> joined = new ArrayList<>();
+        for (RecognizedLine next : source) {
+            String text = next.original;
+            boolean continuation = !text.isEmpty() &&
+                    (Character.isLowerCase(text.charAt(0)) || Character.isDigit(text.charAt(0)));
+            int best = -1;
+            int bestGap = Integer.MAX_VALUE;
+            if (continuation) {
+                for (int i = 0; i < joined.size(); i++) {
+                    RecognizedLine previous = joined.get(i);
+                    int gap = next.bounds.top - previous.bounds.bottom;
+                    int maxGap = Math.max(dp(10), previous.sourceLineHeight);
+                    if (gap < -dp(3) || gap > maxGap ||
+                            Math.abs(next.bounds.left - previous.bounds.left) > dp(32) ||
+                            previous.original.length() + text.length() > 220) continue;
+                    if (gap < bestGap) {
+                        best = i;
+                        bestGap = gap;
+                    }
+                }
+            }
+            if (best < 0) {
+                joined.add(next);
+            } else {
+                RecognizedLine previous = joined.get(best);
+                Rect union = new Rect(previous.bounds);
+                union.union(next.bounds);
+                joined.set(best, new RecognizedLine(
+                        previous.original + " " + text, union, previous.sourceLineHeight));
+            }
+        }
+        return joined;
     }
 
     private void requestTranslation(String original) {
@@ -713,22 +767,29 @@ public class GameTranslateService extends Service {
         if (overlayRoot == null) return;
         Set<String> activeKeys = new HashSet<>();
         Map<String, Integer> repeated = new HashMap<>();
+        List<Rect> occupied = new ArrayList<>();
+        // BoundingBox OCR la toa do man hinh. Toa do trong FrameLayout
+        // lai tinh tu goc cua window overlay, co the lech tren Samsung
+        // landscape do inset/cutout. Chuyen dung he toa do moi lan ve.
+        int[] windowOrigin = new int[2];
+        overlayRoot.getLocationOnScreen(windowOrigin);
+        int contentWidth = overlayRoot.getWidth() > 0 ? overlayRoot.getWidth() : overlayWidth;
+        int contentHeight = overlayRoot.getHeight() > 0 ? overlayRoot.getHeight() : overlayHeight;
 
         for (RecognizedLine line : currentLines) {
             String translated = translationCache.get(line.original);
-            if (translated == null || translated.isEmpty()) continue;
+            if (translated == null || translated.isEmpty() ||
+                    translated.equalsIgnoreCase(line.original)) continue;
             int occurrence = repeated.containsKey(line.original) ?
                     repeated.get(line.original) : 0;
             repeated.put(line.original, occurrence + 1);
             String key = line.original.length() + ":" + line.original + ":" + occurrence;
-            activeKeys.add(key);
 
             TextView label = renderedLabels.get(key);
             boolean newLabel = label == null;
             if (newLabel) {
                 label = new TextView(this);
                 label.setTextColor(Color.WHITE);
-                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 label.setMaxLines(4);
                 label.setPadding(dp(2), dp(1), dp(2), dp(1));
                 GradientDrawable background = new GradientDrawable();
@@ -737,14 +798,64 @@ public class GameTranslateService extends Service {
                 label.setBackground(background);
             }
             if (!translated.contentEquals(label.getText())) label.setText(translated);
+            float sourceSp = line.sourceLineHeight /
+                    getResources().getDisplayMetrics().scaledDensity * 0.86f;
+            float preferredSp = Math.max(9f, Math.min(16f, sourceSp));
 
-            // Gan dung toa do goc: khong day nhan len/xuong de tranh va cham.
-            // Neu ban dich dai hon chu Anh, no co the tran sang phai/xuong duoi.
-            int x = Math.max(0, Math.min(overlayWidth - 1, line.bounds.left));
-            int y = Math.max(0, Math.min(overlayHeight - 1, line.bounds.top));
-            int availableWidth = Math.max(1, overlayWidth - x - dp(2));
-            int wantedWidth = Math.max(dp(160), line.bounds.width() + dp(40));
-            label.setMaxWidth(Math.min(availableWidth, wantedWidth));
+            // Trung goc toa do voi dong chu tieng Anh goc.
+            int x = Math.max(0, Math.min(contentWidth - 1,
+                    line.bounds.left - windowOrigin[0]));
+            int y = Math.max(0, Math.min(contentHeight - 1,
+                    line.bounds.top - windowOrigin[1]));
+            int availableWidth = Math.max(1, contentWidth - x - dp(2));
+            int wantedWidth = Math.max(dp(80),
+                    Math.round(line.bounds.width() * 1.15f) + dp(8));
+            // Khong de van ban mot la bai tran sang cot la bai ke ben.
+            for (RecognizedLine other : currentLines) {
+                if (other == line) continue;
+                int otherX = other.bounds.left - windowOrigin[0];
+                boolean similarRow = other.bounds.top <= line.bounds.bottom + dp(12) &&
+                        other.bounds.bottom >= line.bounds.top - dp(12);
+                if (similarRow && otherX > x + dp(24)) {
+                    wantedWidth = Math.min(wantedWidth, otherX - x - dp(6));
+                }
+            }
+            int maxWidth = Math.max(1, Math.min(availableWidth, wantedWidth));
+            label.setMaxWidth(maxWidth);
+
+            // Giữ neo tại chữ gốc; thử giảm cỡ font trước nếu nhãn va nhau.
+            // Chỉ chấp nhận phần giao nhau tối đa 3dp mỗi chiều.
+            boolean canShow = false;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                float sizeSp = attempt == 0 ? preferredSp :
+                        attempt == 1 ? Math.max(9f, preferredSp - 1.5f) : 9f;
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+                label.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(
+                                Math.max(1, contentHeight - y), View.MeasureSpec.AT_MOST));
+                Rect proposed = new Rect(x, y,
+                        x + label.getMeasuredWidth(), y + label.getMeasuredHeight());
+                boolean crowded = false;
+                for (Rect previous : occupied) {
+                    int overlapX = Math.min(previous.right, proposed.right) -
+                            Math.max(previous.left, proposed.left);
+                    int overlapY = Math.min(previous.bottom, proposed.bottom) -
+                            Math.max(previous.top, proposed.top);
+                    if (overlapX > dp(3) && overlapY > dp(3)) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (!crowded) {
+                    occupied.add(proposed);
+                    canShow = true;
+                    break;
+                }
+            }
+            // Neu khong du cho: bo nhan uu tien thap, khong che mat nhan khac.
+            if (!canShow) continue;
+            activeKeys.add(key);
 
             FrameLayout.LayoutParams childParams = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,

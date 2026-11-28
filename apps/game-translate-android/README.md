@@ -1,7 +1,7 @@
 # GameTranslate VI — thử nghiệm dịch Anh → Việt khi chơi game
 
 Ứng dụng Android dịch chữ tiếng Anh trong game sang tiếng Việt với **hai chế độ**:
-phụ đề nổi tự động (không ẩn/hiện khi quét) và dịch đúng vị trí khi bấm làm mới.
+**dịch đúng vị trí theo yêu cầu (mặc định)** và phụ đề nổi tự động (không ẩn/hiện khi quét).
 Không sửa APK của game và không cần root.
 
 **Tác giả/phụ trách sản phẩm:** `phuongdv` — **Liên hệ:** `0855550200`.
@@ -11,12 +11,14 @@ Không sửa APK của game và không cần root.
 - Chụp nội dung màn hình qua MediaProjection sau khi người dùng chấp thuận.
 - Nhận dạng chữ Latin bằng ML Kit Text Recognition (mô hình OCR đóng gói trong app).
 - Dịch **English → Vietnamese** trên thiết bị bằng ML Kit Translation. Lần dùng đầu tiên cần mạng để tải gói ngôn ngữ; các lần sau hoạt động offline với mô hình đã tải.
-- **Phụ đề nổi (mặc định):** một khung dịch nhỏ kéo được trên game. Chụp/OCR tự động mà **không ẩn khung**, che vùng khung trong ảnh OCR trước khi nhận dạng để tránh tự dịch lặp.
-- **Đúng vị trí (làm mới thủ công):** nhãn Việt phủ gần chữ Anh. Chữ Việt **đè trực tiếp tại tọa độ góc trên-trái của chữ Anh**, không tự dạt để tránh các nhãn khác. Chỉ quét lúc bắt đầu hoặc khi nhấn nút nổi **⟳ Dịch** / hành động **Làm mới** trong thông báo, không liên tục ẩn/hiện.
+- **Phụ đề nổi (tùy chọn):** một khung dịch nhỏ kéo được trên game. Chụp/OCR tự động mà **không ẩn khung**, che vùng khung trong ảnh OCR trước khi nhận dạng để tránh tự dịch lặp.
+- **Đúng vị trí (mặc định, làm mới thủ công):** nhãn Việt đặt ngay vị trí chữ Anh, quy đổi từ tọa độ màn hình sang tọa độ cửa sổ nổi để tránh lệch do thanh hệ thống/tai thỏ khi xoay ngang. Chữ Việt **đè trực tiếp tại tọa độ góc trên-trái của chữ Anh**, không tự dạt khỏi chữ gốc. Nhãn được giới hạn theo cột chữ, xuống dòng hoặc giảm cỡ font nếu thiếu chỗ; nếu vẫn giao nhau quá khoảng 3dp mỗi chiều, chỉ giữ nhãn ưu tiên cao hơn. Chỉ quét lúc bắt đầu hoặc khi nhấn nút nổi **⟳ Dịch** / hành động **Làm mới** trong thông báo, không liên tục ẩn/hiện.
+- Ghép các dòng OCR liền kề bị xuống dòng trong mô tả lá bài trước khi dịch. Có từ điển nhỏ cho thuật ngữ và câu lệnh thường gặp như **Deal damage → Gây sát thương**, **Draw cards → Rút bài**, **Sharp Will → Ý chí sắc bén**; không khớp quy tắc thì vẫn dùng ML Kit offline, nên dịch game lạ có thể chưa chính xác.
+- Khi nâng cấp từ bản 0.2.0, ứng dụng đặt lại chế độ mặc định thành thủ công **một lần**; lựa chọn đổi sau đó vẫn được ghi nhớ.
 - Lấy khung hình nhanh rồi sao chép/thu nhỏ ảnh ở luồng nền; giảm ảnh OCR xuống 82% chiều rộng/chiều cao và quy đổi lại tọa độ.
-- Với chế độ đúng vị trí, giữ các nhãn dịch trên cùng `TextView`, neo đúng tọa độ chữ gốc; tạm ẩn khoảng 50 ms **chỉ khi người dùng bấm làm mới** để lấy ảnh sạch. Với phụ đề nổi, không cần ẩn khung.
+- Với chế độ đúng vị trí, giữ các nhãn dịch trên cùng `TextView`, neo đúng tọa độ chữ gốc sau khi trừ độ lệch của cửa sổ overlay; cỡ chữ chỉnh theo chiều cao dòng OCR; tạm ẩn khoảng 50 ms **chỉ khi người dùng bấm làm mới** để lấy ảnh sạch. Với phụ đề nổi, không cần ẩn khung.
 - Ở chế độ phụ đề nổi, quét khoảng 1,8 giây **sau khi OCR xong**; lưu cache tối đa 300 câu, tránh dịch trùng và giới hạn 4 lệnh dịch cùng lúc. Lệnh dịch treo quá 16 giây được giải phóng slot, lỗi dịch tạm nghỉ 12 giây trước khi thử lại.
-- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; ở chế độ đúng vị trí, không tự đẩy nhãn đi nơi khác để né nhau (nhãn dài có thể chồng lên nội dung kế bên). Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
+- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; ở chế độ đúng vị trí, nhãn không di chuyển khỏi điểm neo; ưu tiên bố trí nhãn không đè lên nhau và không tràn sang cột văn bản kế bên. Nhãn không đủ chỗ có thể bị ẩn thay vì che mất nhãn khác. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
 - Có log lỗi OCR/dịch; khi gặp nhiều lỗi liên tiếp, trạng thái hiển thị trong thông báo và được ghi lại để xem trong màn hình chính khi mở lại app.
 - Hiện thông báo dịch đang chạy, có nút **Dừng**; không thu thập hoặc tải ảnh màn hình lên server riêng.
 
@@ -28,7 +30,7 @@ Không sửa APK của game và không cần root.
 - Độ trễ phụ thuộc điện thoại, thường ít nhất một chu kỳ quét + OCR + dịch, không phải dịch tức thời từng khung hình.
 - Bản này chỉ nhận chữ **tiếng Anh dạng Latin**; game có font cách điệu hoặc chữ rất nhỏ sẽ giảm chất lượng.
 - Khi điện thoại xoay ngang/dọc, app cố gắng resize luồng chụp; cần kiểm tra trên thiết bị thật.
-- ML Kit Translation English → Vietnamese dùng bản dịch trên máy, không gọi API dịch trả phí.
+- ML Kit Translation English → Vietnamese dùng bản dịch trên máy, không gọi API dịch trả phí. Từ điển thuật ngữ chỉ áp dụng với mẫu câu đã nhận diện, không bảo đảm mọi câu trong mọi game đều đúng.
 - Ở chế độ đúng vị trí, lớp phủ chữ không nhận chạm và có độ mờ 0,70 để Android 12+ cho chạm xuyên. Nút **⟳ Dịch** là cửa sổ nhỏ nhận chạm riêng.
 - Ở chế độ phụ đề nổi, phần khung nhận chạm để kéo, nhưng game bên ngoài khung vẫn tương tác được. **Chữ game nằm dưới khung sẽ bị che khỏi OCR**; hãy kéo khung sang vị trí ít chữ.
 - Chế độ **phụ đề nổi không ẩn overlay trong chu kỳ OCR** nên không còn nhấp nháy do ẩn/hiện; nhưng vẫn có thể thấy nội dung phụ đề thay đổi khi dịch mới đến. Chế độ đúng vị trí vẫn có thể nháy một lần ngắn khi bấm làm mới.
@@ -59,7 +61,7 @@ APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build t
 
 1. Cài APK và mở **GameTranslate VI**.
 2. Chọn **Cho phép hiển thị trên ứng dụng khác**, sau đó quay về app.
-3. Chọn **Phụ đề nổi** (mặc định, dịch liên tục) hoặc **Đúng vị trí** (làm mới bằng nút **⟳ Dịch**).
+3. Chọn **Đúng vị trí** (mặc định, làm mới bằng nút **⟳ Dịch**) hoặc **Phụ đề nổi** (tự dịch liên tục).
 4. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
 5. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game. Kéo tiêu đề khung phụ đề để di chuyển khỏi vùng chữ trong game. Muốn đổi chế độ, **Dừng** rồi chọn lại và **Bắt đầu**.
 6. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
