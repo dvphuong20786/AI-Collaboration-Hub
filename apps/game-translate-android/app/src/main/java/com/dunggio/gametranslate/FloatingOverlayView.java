@@ -181,7 +181,7 @@ final class FloatingOverlayView {
             options.setOrientation(LinearLayout.VERTICAL);
             options.setPadding(dp(context, 10), dp(context, 8),
                     dp(context, 10), dp(context, 8));
-            options.setMinimumWidth(dp(context, 198));
+            options.setMinimumWidth(dp(context, 265));
             GradientDrawable optionsBackground = new GradientDrawable();
             optionsBackground.setColor(Color.argb(240, 19, 31, 49));
             optionsBackground.setCornerRadius(dp(context, 8));
@@ -386,27 +386,36 @@ final class FloatingOverlayView {
             geminiProjectList.addView(empty);
             return;
         }
-        RadioGroup projectGroup = new RadioGroup(context);
-        projectGroup.setOrientation(RadioGroup.VERTICAL);
         for (String project : projects) {
             int[] usage = GeminiUsageStats.homNay(context, project, model);
-            RadioButton projectChoice = new RadioButton(context);
-            projectChoice.setId(View.generateViewId());
-            projectChoice.setText(project + "   " + usage[0] + "/" +
-                    GeminiModelPolicy.requestsPerDay(model) + " lượt" +
-                    (GeminiUsageStats.conHanMuc(context, project, model) ? "" :
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(context, 5), 0, dp(context, 5));
+            TextView name = new TextView(context);
+            name.setText(project);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            name.setTextColor(project.equals(selected) ?
+                    Color.rgb(139, 225, 255) : Color.WHITE);
+            row.addView(name, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView count = new TextView(context);
+            count.setText(usage[0] + "/" + GeminiModelPolicy.requestsPerDay(model) +
+                    " lượt" + (GeminiUsageStats.conHanMuc(context, project, model) ? "" :
                             " · Chờ quota"));
-            projectChoice.setTextColor(Color.WHITE);
-            projectChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            projectGroup.addView(projectChoice);
-            if (project.equals(selected)) projectGroup.check(projectChoice.getId());
-            projectChoice.setOnClickListener(v -> {
+            count.setTextColor(Color.WHITE);
+            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            row.addView(count);
+            row.setContentDescription("Project " + project + ", " + count.getText());
+            row.setOnClickListener(v -> {
                 if (!project.equals(GeminiKeyStore.tenDuAnDaChon(context))) {
                     GeminiKeyStore.chonDuAn(context, project);
                 }
             });
+            geminiProjectList.addView(row);
         }
-        geminiProjectList.addView(projectGroup);
     }
 
     void show() {
