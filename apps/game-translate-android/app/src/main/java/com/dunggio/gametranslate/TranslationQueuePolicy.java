@@ -32,4 +32,19 @@ final class TranslationQueuePolicy {
         }
         return ready;
     }
+
+    // Trả về -1 nếu không còn đoạn lỗi nào chờ được thử lại.
+    static long tinhThoiGianChoThuLai(List<String> visible, Set<String> cached,
+            Set<String> inFlight, Map<String, Long> retryAt, long nowMs) {
+        long thoiDiemSomNhat = Long.MAX_VALUE;
+        for (String original : visible) {
+            if (original == null || cached.contains(original) ||
+                    inFlight.contains(original)) continue;
+            Long thoiDiemThuLai = retryAt.get(original);
+            if (thoiDiemThuLai != null && thoiDiemThuLai > nowMs &&
+                    thoiDiemThuLai < thoiDiemSomNhat) thoiDiemSomNhat = thoiDiemThuLai;
+        }
+        return thoiDiemSomNhat == Long.MAX_VALUE ? -1 :
+                Math.max(1, thoiDiemSomNhat - nowMs);
+    }
 }

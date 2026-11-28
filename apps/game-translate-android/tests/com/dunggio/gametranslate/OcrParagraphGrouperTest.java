@@ -66,6 +66,27 @@ public class OcrParagraphGrouperTest {
         check(groupedCols.size() == 2, "Never merge two OCR columns");
         check(groupedCols.get(0).lineCount == 2 && groupedCols.get(1).lineCount == 2,
                 "Both columns should retain their own lines");
+
+        // Hồi quy: OCR font nhỏ có khoảng hở 9 px dù dòng bắt đầu bằng chữ hoa.
+        List<OcrParagraphGrouper.Line> spacedUppercase = Arrays.asList(
+                new OcrParagraphGrouper.Line("Albert could feel the change.", 100, 100, 420, 112),
+                new OcrParagraphGrouper.Line("He knew what caused it.", 100, 121, 385, 133));
+        check(OcrParagraphGrouper.group(spacedUppercase, 40, 12).size() == 1,
+                "Keep consecutive uppercase story sentences in one paragraph");
+
+        // Hồi quy: dòng ngắn căn giữa làm thay đổi lề trái tới 75 px.
+        List<OcrParagraphGrouper.Line> centered = Arrays.asList(
+                new OcrParagraphGrouper.Line("The mysterious stranger", 100, 200, 460, 220),
+                new OcrParagraphGrouper.Line("appeared overnight.", 175, 222, 385, 242));
+        check(OcrParagraphGrouper.group(centered, 40, 12).size() == 1,
+                "Centered wrapped text must remain a single paragraph");
+
+        // Không ghép hai nhãn căn giữa riêng biệt nếu cả hai là tiêu đề ngắn.
+        List<OcrParagraphGrouper.Line> separateHeadings = Arrays.asList(
+                new OcrParagraphGrouper.Line("Exclusive", 100, 300, 210, 320),
+                new OcrParagraphGrouper.Line("Attack", 120, 324, 190, 344));
+        check(OcrParagraphGrouper.group(separateHeadings, 40, 12).size() == 2,
+                "Two short centered headings must remain separate");
         System.out.println("Passed " + checks + " OCR paragraph assertions.");
     }
 }
