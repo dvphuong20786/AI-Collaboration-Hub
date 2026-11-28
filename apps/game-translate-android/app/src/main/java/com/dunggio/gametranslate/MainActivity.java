@@ -14,9 +14,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -25,11 +27,17 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.security.GeneralSecurityException;
+
 public class MainActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 101;
     private TextView status;
     private SeekBar textSizeBar;
     private TextView textSizeLabel;
+    private TextView geminiKeyStatus;
+    private RadioGroup providerOptions;
+    private int offlineButtonId;
+    private int onlineButtonId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,6 +110,109 @@ public class MainActivity extends Activity {
                 ? captionOption.getId() : manualOption.getId());
         content.addView(modeGroup);
 
+        TextView providerTitle = new TextView(this);
+        providerTitle.setText("PHƯƠNG THỨC DỊCH");
+        providerTitle.setTextSize(15);
+        providerTitle.setTextColor(Color.rgb(20, 34, 52));
+        providerTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        providerTitle.setPadding(0, dp(18), 0, 0);
+        content.addView(providerTitle);
+        RadioGroup providerGroup = new RadioGroup(this);
+        providerGroup.setOrientation(RadioGroup.VERTICAL);
+        RadioButton offlineOption = new RadioButton(this);
+        offlineOption.setId(View.generateViewId());
+        offlineOption.setText("ML Kit Offline — mặc định, không gửi chữ qua Internet");
+        RadioButton onlineOption = new RadioButton(this);
+        onlineOption.setId(View.generateViewId());
+        onlineOption.setText("Gemini Online — chỉ khi bấm Dịch thủ công");
+        providerGroup.addView(offlineOption);
+        providerGroup.addView(onlineOption);
+        providerOptions = providerGroup;
+        offlineButtonId = offlineOption.getId();
+        onlineButtonId = onlineOption.getId();
+        boolean savedOnline = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
+                prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                        GameTranslateService.PROVIDER_OFFLINE));
+        if (!savedOnline) {
+            prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                    GameTranslateService.PROVIDER_OFFLINE).apply();
+        }
+        providerGroup.check(savedOnline ? onlineOption.getId() : offlineOption.getId());
+        content.addView(providerGroup);
+
+        Button configureGemini = new Button(this);
+        configureGemini.setText("⚙ Cấu hình khóa Gemini Online");
+        content.addView(configureGemini);
+        LinearLayout geminiConfig = new LinearLayout(this);
+        geminiConfig.setOrientation(LinearLayout.VERTICAL);
+        geminiConfig.setVisibility(View.GONE);
+        configureGemini.setOnClickListener(v -> geminiConfig.setVisibility(
+                geminiConfig.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        content.addView(geminiConfig);
+
+        TextView onlineWarning = new TextView(this);
+        onlineWarning.setText("Online chỉ gửi chữ OCR tiếng Anh (không gửi ảnh). " +
+                "Cần khóa Gemini riêng của bạn. App không đăng ký trả phí, " +
+                "nhưng nếu dự án API của bạn có bật thanh toán thì Google vẫn có thể tính phí. " +
+                "Hãy dùng dự án không liên kết billing, xem hạn mức miễn phí trong AI Studio. " +
+                "Tối đa 20 lần gửi mỗi phiên; lỗi mạng tự dịch offline. " +
+                "Dữ liệu gửi qua gói miễn phí có thể được Google dùng để cải thiện sản phẩm.");
+        onlineWarning.setTextColor(Color.rgb(108, 68, 25));
+        onlineWarning.setTextSize(12);
+        onlineWarning.setPadding(0, dp(5), 0, dp(8));
+        geminiConfig.addView(onlineWarning);
+
+        geminiKeyStatus = new TextView(this);
+        geminiKeyStatus.setTextSize(13);
+        geminiKeyStatus.setTextColor(Color.rgb(42, 79, 63));
+        geminiConfig.addView(geminiKeyStatus);
+        EditText keyInput = new EditText(this);
+        keyInput.setHint("Dán Gemini API key (chỉ lưu trên máy)");
+        keyInput.setSingleLine(true);
+        keyInput.setInputType(InputType.TYPE_CLASS_TEXT |
+                InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        geminiConfig.addView(keyInput);
+
+        Button saveKey = new Button(this);
+        saveKey.setText("Lưu khóa Gemini trên điện thoại");
+        saveKey.setOnClickListener(v -> {
+            try {
+                GeminiKeyStore.luu(this, keyInput.getText().toString());
+                keyInput.setText("");
+                updateGeminiKeyStatus();
+                status.setText("Đã lưu khóa Gemini mã hóa. Chọn Online để dùng khi bấm Dịch.");
+            } catch (GeneralSecurityException error) {
+                status.setText("Không lưu được khóa Gemini: " + error.getMessage());
+            }
+        });
+        geminiConfig.addView(saveKey);
+
+        Button deleteKey = new Button(this);
+        deleteKey.setText("Xóa khóa Gemini / trở về Offline");
+        deleteKey.setOnClickListener(v -> {
+            GeminiKeyStore.xoa(this);
+            keyInput.setText("");
+            providerGroup.check(offlineOption.getId());
+            prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                    GameTranslateService.PROVIDER_OFFLINE).apply();
+            updateGeminiKeyStatus();
+            status.setText("Đã xóa khóa Gemini và chọn ML Kit Offline.");
+        });
+        geminiConfig.addView(deleteKey);
+
+        Button getKey = new Button(this);
+        getKey.setText("Mở Google AI Studio để tạo khóa miễn phí");
+        getKey.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://aistudio.google.com/app/apikey")));
+            } catch (RuntimeException error) {
+                status.setText("Không mở được trình duyệt: " + error.getMessage());
+            }
+        });
+        geminiConfig.addView(getKey);
+        updateGeminiKeyStatus();
+
         int savedPercent = Math.max(70, Math.min(110,
                 prefs.getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
         textSizeLabel = new TextView(this);
@@ -167,6 +278,22 @@ public class MainActivity extends Activity {
                     .edit().putString(GameTranslateService.PREF_MODE, mode).apply();
             status.setText("Đã chọn chế độ mới. Nếu đang dịch, hãy Dừng rồi Bắt đầu lại.");
         });
+        providerGroup.setOnCheckedChangeListener((group, selectedId) -> {
+            boolean online = selectedId == onlineOption.getId();
+            if (online && !hasGeminiKey()) {
+                geminiConfig.setVisibility(View.VISIBLE);
+                group.check(offlineOption.getId());
+                status.setText("Hãy lưu khóa Gemini trước khi chọn dịch Online.");
+                return;
+            }
+            prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                    online ? GameTranslateService.PROVIDER_GEMINI :
+                            GameTranslateService.PROVIDER_OFFLINE).apply();
+            status.setText(online
+                    ? "Đã chọn Gemini. Chỉ khi dùng Đúng vị trí và bấm Dịch mới gửi chữ OCR. " +
+                            "Áp dụng ngay khi dịch thủ công đang chạy."
+                    : "Đã chọn ML Kit Offline, áp dụng ngay cho chế độ thủ công.");
+        });
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(content);
@@ -190,6 +317,35 @@ public class MainActivity extends Activity {
             if (textSizeBar.getProgress() != percent) textSizeBar.setProgress(percent);
             textSizeLabel.setText("CỠ CHỮ DỊCH: " + percent + "%");
         }
+        updateGeminiKeyStatus();
+        // Nguồn dịch có thể vừa đổi trong bảng ⚙ trên game khi app ở nền.
+        // Đồng bộ radio khi mở lại app để tránh hiển thị trạng thái cũ.
+        if (providerOptions != null) {
+            SharedPreferences prefs = getSharedPreferences(
+                    GameTranslateService.PREFS_NAME, MODE_PRIVATE);
+            boolean online = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
+                    prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                            GameTranslateService.PROVIDER_OFFLINE));
+            int correctId = online ? onlineButtonId : offlineButtonId;
+            if (providerOptions.getCheckedRadioButtonId() != correctId) {
+                providerOptions.check(correctId);
+            }
+        }
+    }
+
+    private boolean hasGeminiKey() {
+        try {
+            return GeminiKeyStore.doc(this) != null;
+        } catch (GeneralSecurityException error) {
+            return false;
+        }
+    }
+
+    private void updateGeminiKeyStatus() {
+        if (geminiKeyStatus == null) return;
+        geminiKeyStatus.setText(hasGeminiKey()
+                ? "✓ Có khóa Gemini đã mã hóa trên thiết bị (không hiển thị lại)."
+                : "Chưa có khóa Gemini. ML Kit Offline vẫn hoạt động bình thường.");
     }
 
     private void updateOverlayStatus() {

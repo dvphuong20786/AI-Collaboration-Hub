@@ -36,6 +36,12 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 
 ## 3. Hiệu năng, lỗi và hồi quy
 
+- [ ] **0.2.9 — mặc định offline:** cài mới/nâng cấp từ 0.2.8, phương thức dịch phải là ML Kit Offline nếu chưa chọn Gemini, không có khóa/API request tự phát. Chế độ phụ đề nổi tự động luôn dùng offline, kể cả khi app đang chọn Gemini cho chế độ thủ công.
+- [ ] **0.2.9 — thiết lập khóa:** mở ⚙ Cấu hình khóa Gemini trong màn chính, lưu khóa nhập tay; sau khi lưu trường nhập rỗng và chỉ hiển thị đã lưu, không in khóa trong log hoặc APK. Tắt/bật app vẫn nhận khóa từ Android Keystore; xóa khóa phải chuyển về offline. Sai/mất khóa phải báo trạng thái và fallback offline.
+- [ ] **0.2.9 — chỉ bấm Dịch mới dùng online:** cấp quyền và mở game nhưng không bấm Dịch, xác nhận không phát sinh request Gemini. Sau khi bấm, các dòng OCR Anh **chưa được Gemini dịch trong cache** được gửi **một batch** (kể cả từng có bản dịch offline; không có ảnh screenshot), kết quả hiện đúng tọa độ và tuân thủ Ẩn/Hiện. Bấm liên tục/đổi màn/xoay khi API đang chạy: response cũ không được vẽ vào trang game mới.
+- [ ] **0.2.9 — lỗi mạng/quota/định dạng:** key sai, airplane mode, HTTP 429/503, JSON thiếu dòng, timeout: không crash/đơ giao diện, tự dùng ML Kit offline để dịch phần còn thiếu; không tự retry Gemini vô hạn. Sau 20 lượt online trong một phiên, không gửi thêm request và vẫn dịch offline. Không thể xác nhận chi phí bằng 0 nếu Google Cloud project có bật billing.
+- [ ] **0.2.9 — đổi nguồn ngay trên game:** đã lưu khóa trong app, mở ⚙ → dòng Nguồn dịch, chuyển Offline ↔ Gemini. Không thay đổi vị trí cụm nút Ẩn/Hiện; chọn Online không tự gửi request, chỉ bấm Dịch mới gửi. Khi request Gemini đang chờ mà đổi Offline, callback online cũ không được ghi đè nhãn offline.
+
 - [ ] Với game nhiều chữ tiếng Anh, đo thời gian từ khi đổi hội thoại đến lúc
   xuất hiện bản dịch; thử ít nhất 20 lượt liên tiếp.
 - [ ] Để game chạy 10–15 phút: theo dõi CPU, RAM, pin, nhiệt độ, FPS.
