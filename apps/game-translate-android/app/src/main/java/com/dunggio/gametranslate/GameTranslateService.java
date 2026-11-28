@@ -245,6 +245,12 @@ public class GameTranslateService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_REFRESH.equals(intent.getAction())) {
+            // PendingIntent cũ có thể chạy sau khi phiên MediaProjection đã dừng.
+            // Không giữ một Service mới tạo mà không có quyền chụp/foreground.
+            if (!running) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
             requestManualRefresh();
             return START_NOT_STICKY;
         }
