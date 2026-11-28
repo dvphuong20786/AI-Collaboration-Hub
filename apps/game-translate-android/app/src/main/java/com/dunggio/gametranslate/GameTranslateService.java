@@ -63,7 +63,6 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.regex.Pattern;
 
 /**
  * Chụp màn hình với sự đồng ý của người dùng, OCR rồi dịch Anh sang Việt tại máy.
@@ -101,8 +100,6 @@ public class GameTranslateService extends Service {
     private static final long TRANSLATE_TIMEOUT_MS = 16000;
     private static final long TRANSLATE_RETRY_DELAY_MS = 12000;
     private static final int SO_LAN_DICH_TOI_DA = 2;
-    private static final Pattern HAS_ENGLISH =
-            Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(task -> {
@@ -722,8 +719,8 @@ public class GameTranslateService extends Service {
             for (Text.Line line : block.getLines()) {
                 String original = line.getText().trim();
                 Rect box = line.getBoundingBox();
-                if (box == null || original.length() < 3 || original.length() > 180 ||
-                        !HAS_ENGLISH.matcher(original).matches()) continue;
+                if (box == null || !OcrQualityPolicy.chapNhanDong(
+                        original, line.getConfidence())) continue;
                 Rect position = new Rect(
                         Math.round(box.left * scaleX), Math.round(box.top * scaleY),
                         Math.round(box.right * scaleX), Math.round(box.bottom * scaleY));
@@ -799,27 +796,45 @@ public class GameTranslateService extends Service {
         handler.postDelayed(timeout, TRANSLATE_TIMEOUT_MS);
         try {
             translator.translate(original)
-                    .addOnSuccessListener(value -> {
-                        // Ket qua den sau timeout khong duoc ghi de task moi.
-                        if (!running || translationTimeouts.get(original) != timeout ||
-                                value == null || value.trim().isEmpty()) return;
-                        consecutiveTranslateErrors = 0;
-                        translationRetryAt.remove(original);
-                        soLanDaThuDich.remove(original);
-                        translationCache.put(original, value.trim());
-                        if (containsCurrentLine(original)) refreshOverlay();
-                    })
-                    .addOnFailureListener(error -> {
+                    .addOnCompleteListener(task -> {
+                        // Một callback duy nhất xử lý cả success/failure/cancel/empty.
+                        // Tránh vòng lặp dịch vô hạn khi ML Kit trả chuỗi rỗng.
                         if (!running || translationTimeouts.get(original) != timeout) return;
-                        Log.w(TAG, "Không dịch được một dòng (độ dài " +
-                                original.length() + ")", error);
-                        datLichThuLaiNeuCan(original);
-                        if (running && ++consecutiveTranslateErrors == 3) {
-                            rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
-                            updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
+                        try {
+                            String value = task.isSuccessful() ? task.getResult() : null;
+                            if (task.isSuccessful() &&
+                                    OcrQualityPolicy.chapNhanBanDich(original, value)) {
+                                consecutiveTranslateErrors = 0;
+                                translationRetryAt.remove(original);
+                                soLanDaThuDich.remove(original);
+                                translationCache.put(original, value.trim());
+                                if (containsCurrentLine(original)) refreshOverlay();
+                            } else if (task.isSuccessful() && value != null &&
+                                    !value.trim().isEmpty()) {
+                                // Kết quả bất thường: đừng vẽ đoạn rác lên game
+                                // và đừng gửi lại cùng đầu vào liên tục.
+                                translationRetryAt.put(original, Long.MAX_VALUE);
+                                Log.w(TAG, "Bỏ bản dịch dài bất thường (" +
+                                        original.length() + " -> " + value.length() + ")");
+                            } else {
+                                datLichThuLaiNeuCan(original);
+                                if (task.isCanceled()) {
+                                    Log.w(TAG, "Yêu cầu dịch bị hủy");
+                                } else if (task.getException() != null) {
+                                    Log.w(TAG, "Không dịch được đoạn (độ dài " +
+                                            original.length() + ")", task.getException());
+                                } else {
+                                    Log.w(TAG, "ML Kit trả bản dịch trống");
+                                }
+                                if (++consecutiveTranslateErrors == 3) {
+                                    rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
+                                    updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
+                                }
+                            }
+                        } finally {
+                            releaseTranslationRequest(original, timeout);
                         }
-                    })
-                    .addOnCompleteListener(task -> releaseTranslationRequest(original, timeout));
+                    });
         } catch (RuntimeException error) {
             releaseTranslationRequest(original, timeout);
             datLichThuLaiNeuCan(original);

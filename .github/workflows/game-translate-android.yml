@@ -36,12 +36,15 @@ jobs:
             app/src/main/java/com/dunggio/gametranslate/GameTranslationRules.java \
             app/src/main/java/com/dunggio/gametranslate/TranslationQueuePolicy.java \
             app/src/main/java/com/dunggio/gametranslate/OcrParagraphGrouper.java \
+            app/src/main/java/com/dunggio/gametranslate/OcrQualityPolicy.java \
             tests/com/dunggio/gametranslate/GameTranslationRulesTest.java \
             tests/com/dunggio/gametranslate/TranslationQueuePolicyTest.java \
-            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java
+            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java \
+            tests/com/dunggio/gametranslate/OcrQualityPolicyTest.java
           java -cp build/game-translation-tests com.dunggio.gametranslate.GameTranslationRulesTest
           java -cp build/game-translation-tests com.dunggio.gametranslate.TranslationQueuePolicyTest
           java -cp build/game-translation-tests com.dunggio.gametranslate.OcrParagraphGrouperTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.OcrQualityPolicyTest
         working-directory: apps/game-translate-android
 
   build:
@@ -76,12 +79,15 @@ jobs:
             app/src/main/java/com/dunggio/gametranslate/GameTranslationRules.java \
             app/src/main/java/com/dunggio/gametranslate/TranslationQueuePolicy.java \
             app/src/main/java/com/dunggio/gametranslate/OcrParagraphGrouper.java \
+            app/src/main/java/com/dunggio/gametranslate/OcrQualityPolicy.java \
             tests/com/dunggio/gametranslate/GameTranslationRulesTest.java \
             tests/com/dunggio/gametranslate/TranslationQueuePolicyTest.java \
-            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java
+            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java \
+            tests/com/dunggio/gametranslate/OcrQualityPolicyTest.java
           java -cp build/game-translation-tests com.dunggio.gametranslate.GameTranslationRulesTest
           java -cp build/game-translation-tests com.dunggio.gametranslate.TranslationQueuePolicyTest
           java -cp build/game-translation-tests com.dunggio.gametranslate.OcrParagraphGrouperTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.OcrQualityPolicyTest
         working-directory: apps/game-translate-android
 
       - name: Build APK

@@ -26,6 +26,7 @@ final class FloatingOverlayView {
     private final WindowManager windowManager;
     private final View root;
     private final TextView captionText;
+    private final TextView refreshButton;
     private final TextView toggleButton;
     private final TextView settingsButton;
     private final LinearLayout settingsPanel;
@@ -86,6 +87,7 @@ final class FloatingOverlayView {
             captionText.setPadding(dp(context, 3), 0, dp(context, 3), 0);
             container.addView(captionText);
             root = container;
+            refreshButton = null;
             toggleButton = null;
             settingsButton = null;
             settingsPanel = null;
@@ -100,10 +102,9 @@ final class FloatingOverlayView {
 
             LinearLayout manualRoot = new LinearLayout(context);
             manualRoot.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout toolbar = new LinearLayout(context);
-            toolbar.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout controls = new LinearLayout(context);
             controls.setOrientation(LinearLayout.VERTICAL);
+            controls.setGravity(Gravity.CENTER_HORIZONTAL);
 
             TextView refresh = new TextView(context);
             refresh.setText("⟳ Dịch");
@@ -136,8 +137,6 @@ final class FloatingOverlayView {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             toggleParams.topMargin = dp(context, 2);
             controls.addView(toggle, toggleParams);
-            toolbar.addView(controls);
-
             TextView settings = new TextView(context);
             settings.setText("⚙");
             settings.setContentDescription("Mở hoặc đóng cài đặt trực tiếp trên game");
@@ -148,16 +147,15 @@ final class FloatingOverlayView {
             settings.setPadding(dp(context, 4), dp(context, 3),
                     dp(context, 4), dp(context, 3));
             GradientDrawable gearBackground = new GradientDrawable();
-            gearBackground.setColor(Color.argb(190, 25, 40, 61));
             gearBackground.setCornerRadius(dp(context, 8));
             settings.setBackground(gearBackground);
             settings.setOnTouchListener(this::handleTouch);
             LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            gearParams.leftMargin = dp(context, 3);
-            toolbar.addView(settings, gearParams);
-            manualRoot.addView(toolbar);
+            gearParams.bottomMargin = dp(context, 2);
+            controls.addView(settings, 0, gearParams);
+            manualRoot.addView(controls);
 
             LinearLayout options = new LinearLayout(context);
             options.setOrientation(LinearLayout.VERTICAL);
@@ -226,15 +224,17 @@ final class FloatingOverlayView {
                 manualRoot.post(this::ensureInDisplay);
             });
 
-            // Chi doi do trong suot NEN, chu va nut bam van sac net.
+            // Chỉ đổi độ trong suốt nền của cả ba nút; chữ/icon vẫn sắc nét.
             int opacity = Math.round(255f * (100 - transparency) / 100f);
             background.setColor(Color.argb(opacity, 22, 34, 54));
             toggleBackground.setColor(Color.argb(opacity, 44, 65, 86));
+            gearBackground.setColor(Color.argb(opacity, 25, 40, 61));
             opacityBar.setOnSeekBarChangeListener(seekListener(progress -> {
                 int adjusted = Math.max(0, Math.min(85, progress));
                 int alpha = Math.round(255f * (100 - adjusted) / 100f);
                 background.setColor(Color.argb(alpha, 22, 34, 54));
                 toggleBackground.setColor(Color.argb(alpha, 44, 65, 86));
+                gearBackground.setColor(Color.argb(alpha, 25, 40, 61));
                 opacityLabel.setText("Nền nút trong suốt: " + adjusted + "%");
                 prefs.edit().putInt(
                         GameTranslateService.PREF_CONTROL_TRANSPARENCY, adjusted).apply();
@@ -247,6 +247,7 @@ final class FloatingOverlayView {
                         GameTranslateService.PREF_TEXT_SIZE_PERCENT, adjusted).apply();
             }));
 
+            refreshButton = refresh;
             toggleButton = toggle;
             settingsButton = settings;
             settingsPanel = options;
@@ -304,9 +305,16 @@ final class FloatingOverlayView {
     }
 
     void updateTranslationVisibility(boolean visible) {
+        if (!visible && settingsPanel != null) {
+            settingsPanel.setVisibility(View.GONE);
+            settingsButton.setText("⚙");
+        }
+        if (refreshButton != null) refreshButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (settingsButton != null) settingsButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (toggleButton != null) {
             toggleButton.setText(visible ? "Ẩn" : "Hiện");
         }
+        if (attached) root.post(this::ensureInDisplay);
     }
 
     void updateTextScale(float scale) {
