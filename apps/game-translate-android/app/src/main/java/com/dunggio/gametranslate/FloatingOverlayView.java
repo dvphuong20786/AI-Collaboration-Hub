@@ -18,6 +18,8 @@ import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.security.GeneralSecurityException;
+
 /**
  * Cua so noi nho, chi nhan cham trong dien tich panel (khong chan game ben ngoai).
  * Caption co the keo; o che do dich theo vi tri, bong bong co the keo/nhan lam moi.
@@ -30,6 +32,7 @@ final class FloatingOverlayView {
     private final TextView settingsButton;
     private final LinearLayout settingsPanel;
     private final TextView noiDungDocDayDu;
+    private final TextView providerButton;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
@@ -92,6 +95,7 @@ final class FloatingOverlayView {
             settingsButton = null;
             settingsPanel = null;
             noiDungDocDayDu = null;
+            providerButton = null;
         } else {
             SharedPreferences prefs = context.getSharedPreferences(
                     GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -197,6 +201,33 @@ final class FloatingOverlayView {
             sizeBar.setProgress(currentSize);
             options.addView(sizeBar);
 
+            TextView source = new TextView(context);
+            source.setTextColor(Color.rgb(159, 218, 255));
+            source.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            source.setPadding(0, dp(context, 7), 0, dp(context, 4));
+            options.addView(source);
+            source.setOnClickListener(v -> {
+                boolean online = GameTranslateService.PROVIDER_GEMINI.equals(
+                        prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                                GameTranslateService.PROVIDER_OFFLINE));
+                if (!online) {
+                    try {
+                        if (GeminiKeyStore.doc(context) == null) {
+                            source.setText("Chưa có khóa Gemini — mở app để cài đặt");
+                            return;
+                        }
+                    } catch (GeneralSecurityException error) {
+                        source.setText("Khóa Gemini lỗi — nhập lại trong app");
+                        return;
+                    }
+                }
+                prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                        online ? GameTranslateService.PROVIDER_OFFLINE :
+                                GameTranslateService.PROVIDER_GEMINI).apply();
+                capNhatNguonDich(online ? GameTranslateService.PROVIDER_OFFLINE :
+                        GameTranslateService.PROVIDER_GEMINI);
+            });
+
             // Nhãn tại vị trí gốc có thể bị ẩn khi không đủ chỗ để đọc trọn.
             // Người chơi vẫn đọc được toàn văn ngay trong bảng ⚙ khi cần.
             TextView nutDocDayDu = new TextView(context);
@@ -253,6 +284,10 @@ final class FloatingOverlayView {
             settingsButton = settings;
             settingsPanel = options;
             noiDungDocDayDu = noiDung;
+            providerButton = source;
+            capNhatNguonDich(prefs.getString(
+                    GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                    GameTranslateService.PROVIDER_OFFLINE));
             root = manualRoot;
             captionText = null;
         }
@@ -269,6 +304,14 @@ final class FloatingOverlayView {
         params.x = dp(context, 7);
         params.y = dp(context, 72);
         params.alpha = 1.0f;
+    }
+
+    void capNhatNguonDich(String provider) {
+        if (providerButton != null) {
+            providerButton.setText(GameTranslateService.PROVIDER_GEMINI.equals(provider)
+                    ? "Nguồn dịch: Gemini Online (chạm đổi)"
+                    : "Nguồn dịch: ML Kit Offline (chạm đổi)");
+        }
     }
 
     void show() {

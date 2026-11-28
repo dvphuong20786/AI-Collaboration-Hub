@@ -64,6 +64,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Future;
+import java.security.GeneralSecurityException;
 
 /**
  * Chụp màn hình với sự đồng ý của người dùng, OCR rồi dịch Anh sang Việt tại máy.
@@ -77,6 +79,9 @@ public class GameTranslateService extends Service {
     public static final String PREF_MODE = "translation_mode";
     public static final String PREF_TEXT_SIZE_PERCENT = "text_size_percent";
     public static final String PREF_CONTROL_TRANSPARENCY = "control_transparency";
+    public static final String PREF_TRANSLATION_PROVIDER = "translation_provider";
+    public static final String PROVIDER_OFFLINE = "offline";
+    public static final String PROVIDER_GEMINI = "gemini";
     public static final String MODE_CAPTION = "caption";
     public static final String MODE_MANUAL = "manual";
     public static final String EXTRA_RESULT_CODE = "projection_result_code";
@@ -108,6 +113,11 @@ public class GameTranslateService extends Service {
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
+    private final ExecutorService onlineWorker = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "game-translate-gemini");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
     private final Map<String, String> translationCache =
             new LinkedHashMap<String, String>(MAX_CACHED_LINES, 0.75f, true) {
                 @Override
@@ -116,6 +126,9 @@ public class GameTranslateService extends Service {
                 }
             };
     private final Set<String> inFlightTranslations = new HashSet<>();
+    // Chỉ bản dịch thực sự đến từ Gemini mới được bỏ qua trong lượt online sau.
+    // Cache ML Kit có thể tồn tại từ trước lúc người dùng chuyển nguồn dịch.
+    private final Set<String> onlineConfirmedKeys = new HashSet<>();
     private final Map<String, Runnable> translationTimeouts = new HashMap<>();
     private final Map<String, Long> translationRetryAt =
             new LinkedHashMap<String, Long>(100, 0.75f, true) {
@@ -139,10 +152,18 @@ public class GameTranslateService extends Service {
     private FrameLayout overlayRoot;
     private FloatingOverlayView floatingView;
     private String translationMode = MODE_MANUAL;
+    private String translationProvider = PROVIDER_OFFLINE;
+    private boolean onlineRefreshRequested;
+    private boolean onlineFallbackForScan;
+    private int onlineScanId = -1;
+    private int onlineReadyScanId = -1;
+    private int onlineSubmittedScanId = -1;
+    private int onlineRequestsSent;
+    private Future<?> onlineTask;
     private boolean labelsVisible = true;
     private float translationTextScale = 0.90f;
     private SharedPreferences translationPreferences;
-    private SharedPreferences.OnSharedPreferenceChangeListener textScaleListener;
+    private SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
     private boolean manualRefreshQueued;
     private boolean revealAfterManualRefresh;
     private MediaProjection projection;
@@ -210,7 +231,30 @@ public class GameTranslateService extends Service {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         translationPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         translationTextScale = readTextScale(translationPreferences);
-        textScaleListener = (prefs, key) -> {
+        settingsListener = (prefs, key) -> {
+            if (PREF_TRANSLATION_PROVIDER.equals(key)) {
+                handler.post(() -> {
+                    if (!running || isCaptionMode()) return;
+                    String chosen = translationPreferences.getString(
+                            PREF_TRANSLATION_PROVIDER, PROVIDER_OFFLINE);
+                    String next = PROVIDER_GEMINI.equals(chosen)
+                            ? PROVIDER_GEMINI : PROVIDER_OFFLINE;
+                    if (next.equals(translationProvider)) return;
+                    // Chuyển nguồn không tự gửi Gemini: chờ lần bấm Dịch mới.
+                    translationProvider = next;
+                    if (onlineTask != null) onlineTask.cancel(true);
+                    onlineScanId = -1;
+                    onlineReadyScanId = -1;
+                    onlineRefreshRequested = false;
+                    onlineFallbackForScan = false;
+                    if (floatingView != null) floatingView.capNhatNguonDich(next);
+                    if (PROVIDER_OFFLINE.equals(next)) requestPendingTranslations();
+                    updateNotification(PROVIDER_GEMINI.equals(next)
+                            ? "Gemini đã chọn — bấm ⟳ Dịch để gửi chữ OCR"
+                            : "ML Kit Offline — bấm ⟳ Dịch để làm mới");
+                });
+                return;
+            }
             if (!PREF_TEXT_SIZE_PERCENT.equals(key)) return;
             handler.post(() -> {
                 translationTextScale = readTextScale(translationPreferences);
@@ -218,7 +262,7 @@ public class GameTranslateService extends Service {
                 if (running && !isCaptionMode()) refreshOverlay();
             });
         };
-        translationPreferences.registerOnSharedPreferenceChangeListener(textScaleListener);
+        translationPreferences.registerOnSharedPreferenceChangeListener(settingsListener);
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         translator = Translation.getClient(new TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.ENGLISH)
@@ -262,6 +306,10 @@ public class GameTranslateService extends Service {
         }
         translationMode = MODE_CAPTION.equals(intent.getStringExtra(EXTRA_MODE))
                 ? MODE_CAPTION : MODE_MANUAL;
+        // Online chỉ được dùng khi tự bấm Dịch ở chế độ thủ công.
+        translationProvider = !isCaptionMode() && PROVIDER_GEMINI.equals(
+                translationPreferences.getString(PREF_TRANSLATION_PROVIDER, PROVIDER_OFFLINE))
+                ? PROVIDER_GEMINI : PROVIDER_OFFLINE;
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
         Intent permission;
@@ -301,7 +349,9 @@ public class GameTranslateService extends Service {
                         modelsReady = true;
                         updateNotification(isCaptionMode()
                                 ? "Phụ đề nổi tự động — kéo khung dịch để di chuyển"
-                                : "Dịch đúng vị trí — bấm ⟳ Dịch để làm mới");
+                                : PROVIDER_GEMINI.equals(translationProvider)
+                                ? "Gemini tùy chọn — bấm ⟳ Dịch để gửi chữ OCR"
+                                : "Dịch offline đúng vị trí — bấm ⟳ Dịch để làm mới");
                         handler.post(scanRunnable);
                     })
                     .addOnFailureListener(error -> {
@@ -409,6 +459,7 @@ public class GameTranslateService extends Service {
 
     private void requestManualRefresh() {
         if (!running || !modelsReady || isCaptionMode()) return;
+        if (PROVIDER_GEMINI.equals(translationProvider)) onlineRefreshRequested = true;
         // Người dùng bấm Dịch lại thì cho phép thử lại cả đoạn từng lỗi quá số lần.
         handler.removeCallbacks(lichThuLaiDich);
         translationRetryAt.clear();
@@ -464,6 +515,10 @@ public class GameTranslateService extends Service {
         if (overlayWidth != metrics.widthPixels || overlayHeight != metrics.heightPixels) {
             // Bỏ khung OCR cũ để không đưa tọa độ hướng cũ lên màn hình mới.
             frameId++;
+            onlineScanId = -1;
+            onlineReadyScanId = -1;
+            onlineRefreshRequested = false;
+            if (onlineTask != null) onlineTask.cancel(true);
             scanInProgress = false;
             manualRefreshQueued = false;
             revealAfterManualRefresh = false;
@@ -537,6 +592,13 @@ public class GameTranslateService extends Service {
         }
         scanInProgress = true;
         final int scanId = ++frameId;
+        if (PROVIDER_GEMINI.equals(translationProvider)) {
+            if (onlineTask != null) onlineTask.cancel(true);
+            onlineScanId = onlineRefreshRequested ? scanId : -1;
+            onlineReadyScanId = -1;
+            onlineRefreshRequested = false;
+            onlineFallbackForScan = false;
+        }
         // Quet thu cong: an toan bo lop nhan truoc khi chup (ke ca dang an),
         // bo hang doi cu de doc dung trang game hien tai.
         boolean manualCapture = overlayRoot != null;
@@ -795,6 +857,10 @@ public class GameTranslateService extends Service {
         }
         refreshOverlay();
 
+        // Chỉ sau khi OCR của đúng lượt quét này cập nhật currentLines
+        // mới được gửi Gemini; callback dịch offline cũ có thể về sớm hơn.
+        if (PROVIDER_GEMINI.equals(translationProvider)) onlineReadyScanId = frameId;
+
         // Khi bam Dich luc dang An, khong hien nhan cu truoc capture.
         // OCR da cap nhat vi tri moi xong thi bat nhan va doi nut thanh An.
         if (revealAfterManualRefresh && !manualRefreshQueued && !currentLines.isEmpty()) {
@@ -808,6 +874,15 @@ public class GameTranslateService extends Service {
     private void requestPendingTranslations() {
         handler.removeCallbacks(lichThuLaiDich);
         if (!running || !modelsReady || currentLines.isEmpty()) return;
+        if (PROVIDER_GEMINI.equals(translationProvider) && !onlineFallbackForScan) {
+            // Mở service/đổi màn không tự gọi API. Chỉ scan bắt nguồn từ
+            // nút Dịch mới gửi một batch; lượt quét bị thay thế không gửi.
+            if (onlineScanId == frameId && onlineReadyScanId == frameId &&
+                    !manualRefreshQueued) {
+                requestGeminiBatch();
+            }
+            return;
+        }
         List<String> visible = new ArrayList<>(currentLines.size());
         for (RecognizedLine line : currentLines) visible.add(line.original);
         long nowMs = SystemClock.elapsedRealtime();
@@ -818,6 +893,75 @@ public class GameTranslateService extends Service {
         long delayMs = TranslationQueuePolicy.tinhThoiGianChoThuLai(visible,
                 translationCache.keySet(), inFlightTranslations, translationRetryAt, nowMs);
         if (delayMs > 0) handler.postDelayed(lichThuLaiDich, delayMs);
+    }
+
+    private void requestGeminiBatch() {
+        if (onlineSubmittedScanId == frameId) return;
+        onlineSubmittedScanId = frameId;
+        List<String> visible = new ArrayList<>(currentLines.size());
+        for (RecognizedLine line : currentLines) visible.add(line.original);
+        Set<String> alreadyOnline = new HashSet<>(onlineConfirmedKeys);
+        // Cache offline (kể cả từ trước khi chuyển nguồn) không được ngăn
+        // người dùng chủ động thử lại bằng Gemini trên cùng màn hình.
+        List<String> needTranslation = GeminiRequestPolicy.chonDoanCanDich(
+                visible, alreadyOnline);
+        if (needTranslation.isEmpty()) return;
+
+        String apiKey;
+        try {
+            apiKey = GeminiKeyStore.doc(this);
+        } catch (GeneralSecurityException error) {
+            apiKey = null;
+            rememberError("Không đọc được khóa Gemini. Hãy nhập lại trong ứng dụng.");
+        }
+        if (!GeminiRequestPolicy.duocGui(isCaptionMode() == false,
+                onlineScanId == frameId, apiKey != null, onlineRequestsSent)) {
+            onlineFallbackForScan = true;
+            updateNotification("Gemini chưa sẵn sàng/đã đạt giới hạn. Chuyển dịch offline.");
+            requestPendingTranslations();
+            return;
+        }
+        onlineRequestsSent++;
+        final int requestedScan = frameId;
+        final String secret = apiKey;
+        try {
+            onlineTask = onlineWorker.submit(() -> {
+                Map<String, String> translated = null;
+                String failure = null;
+                try {
+                    translated = GeminiTranslationClient.dichCacDoan(needTranslation, secret);
+                } catch (Exception error) {
+                    // Không đưa văn bản OCR hoặc khóa vào log.
+                    failure = error instanceof java.io.IOException ? error.getMessage()
+                            : "Lỗi dịch online";
+                }
+                final Map<String, String> result = translated;
+                final String errorText = failure;
+                handler.post(() -> {
+                    if (!running || requestedScan != frameId ||
+                            !PROVIDER_GEMINI.equals(translationProvider)) return;
+                    if (result != null) {
+                        for (Map.Entry<String, String> entry : result.entrySet()) {
+                            if (containsCurrentLine(entry.getKey())) {
+                                translationCache.put(entry.getKey(), entry.getValue());
+                                onlineConfirmedKeys.add(entry.getKey());
+                            }
+                        }
+                        refreshOverlay();
+                    } else {
+                        rememberError("Gemini online không khả dụng: " + errorText);
+                        updateNotification("Gemini lỗi; tiếp tục dịch offline trên điện thoại.");
+                    }
+                    // Một batch thiếu vài câu không được bỏ trắng: dịch tiếp
+                    // phần còn thiếu bằng ML Kit, không tự gửi lại API online.
+                    onlineFallbackForScan = true;
+                    requestPendingTranslations();
+                });
+            });
+        } catch (RejectedExecutionException error) {
+            onlineFallbackForScan = true;
+            requestPendingTranslations();
+        }
     }
 
     private void requestTranslation(String original) {
@@ -852,7 +996,12 @@ public class GameTranslateService extends Service {
                                 consecutiveTranslateErrors = 0;
                                 translationRetryAt.remove(original);
                                 soLanDaThuDich.remove(original);
-                                translationCache.put(original, value.trim());
+                                // Callback ML Kit cũ không được ghi đè một
+                                // bản dịch online đã nhận cho cùng đoạn chữ.
+                                if (!PROVIDER_GEMINI.equals(translationProvider) ||
+                                        !onlineConfirmedKeys.contains(original)) {
+                                    translationCache.put(original, value.trim());
+                                }
                                 if (containsCurrentLine(original)) refreshOverlay();
                             } else if (task.isSuccessful() && value != null &&
                                     !value.trim().isEmpty()) {
@@ -1154,8 +1303,8 @@ public class GameTranslateService extends Service {
 
     @Override
     public void onDestroy() {
-        if (translationPreferences != null && textScaleListener != null) {
-            translationPreferences.unregisterOnSharedPreferenceChangeListener(textScaleListener);
+        if (translationPreferences != null && settingsListener != null) {
+            translationPreferences.unregisterOnSharedPreferenceChangeListener(settingsListener);
         }
         running = false;
         frameId++;
@@ -1163,6 +1312,8 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(lichThuLaiDich);
         if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
         imageWorker.shutdownNow();
+        if (onlineTask != null) onlineTask.cancel(true);
+        onlineWorker.shutdownNow();
         for (Runnable timeout : translationTimeouts.values()) {
             handler.removeCallbacks(timeout);
         }
