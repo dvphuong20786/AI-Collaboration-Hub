@@ -87,23 +87,23 @@ final class FloatingOverlayView {
             TextView refresh = new TextView(context);
             refresh.setText("⟳ Dịch");
             refresh.setTextColor(Color.WHITE);
-            refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             refresh.setGravity(Gravity.CENTER);
-            refresh.setPadding(dp(context, 12), dp(context, 10),
-                    dp(context, 12), dp(context, 10));
+            refresh.setPadding(dp(context, 6), dp(context, 4),
+                    dp(context, 6), dp(context, 4));
             refresh.setBackground(background);
-            refresh.setMinWidth(dp(context, 96));
+            refresh.setMinWidth(dp(context, 54));
             refresh.setOnTouchListener(this::handleTouch);
             controls.addView(refresh);
 
             TextView toggle = new TextView(context);
             toggle.setText("Ẩn");
             toggle.setTextColor(Color.WHITE);
-            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             toggle.setGravity(Gravity.CENTER);
-            toggle.setMinWidth(dp(context, 96));
-            toggle.setPadding(dp(context, 12), dp(context, 9),
-                    dp(context, 12), dp(context, 9));
+            toggle.setMinWidth(dp(context, 54));
+            toggle.setPadding(dp(context, 6), dp(context, 4),
+                    dp(context, 6), dp(context, 4));
             GradientDrawable toggleBackground = new GradientDrawable();
             toggleBackground.setColor(Color.argb(232, 44, 65, 86));
             toggleBackground.setCornerRadius(dp(context, 10));
@@ -112,7 +112,7 @@ final class FloatingOverlayView {
             LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            toggleParams.topMargin = dp(context, 4);
+            toggleParams.topMargin = dp(context, 2);
             controls.addView(toggle, toggleParams);
 
             toggleButton = toggle;
@@ -129,7 +129,7 @@ final class FloatingOverlayView {
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = dp(context, 12);
+        params.x = dp(context, 7);
         params.y = dp(context, 72);
         params.alpha = 1.0f;
     }
@@ -138,6 +138,7 @@ final class FloatingOverlayView {
         if (attached) return;
         windowManager.addView(root, params);
         attached = true;
+        root.post(this::ensureInDisplay);
     }
 
     void updateTranslationVisibility(boolean visible) {
@@ -173,8 +174,10 @@ final class FloatingOverlayView {
         if (captionMode) {
             params.width = Math.min(preferredWidth, Math.max(1, displayWidth - padding * 3));
         }
-        if (attached) windowManager.updateViewLayout(root, params);
-        ensureInDisplay();
+        if (attached) {
+            windowManager.updateViewLayout(root, params);
+            root.post(this::ensureInDisplay);
+        }
     }
 
     void remove() {
