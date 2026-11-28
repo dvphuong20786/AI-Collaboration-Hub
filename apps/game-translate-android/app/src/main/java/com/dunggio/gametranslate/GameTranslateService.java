@@ -520,12 +520,11 @@ public class GameTranslateService extends Service {
         }
         scanInProgress = true;
         final int scanId = ++frameId;
-        // An toan bo lop nhan truoc khi chup; khong de OCR doc lai ban dich cu.
-        boolean hasVisibleLabels = overlayRoot != null &&
-                overlayRoot.getVisibility() == View.VISIBLE &&
-                overlayRoot.getChildCount() > 0;
+        // Quet thu cong: an toan bo lop nhan truoc khi chup (ke ca dang an),
+        // bo hang doi cu de doc dung trang game hien tai.
+        boolean manualCapture = overlayRoot != null;
         long previousTimestamp = 0L;
-        if (hasVisibleLabels) {
+        if (manualCapture) {
             overlayRoot.setVisibility(View.INVISIBLE);
             // Rut het hang doi va nho moc timestamp cua nguon anh. Timestamp
             // MediaProjection khong nhat thiet cung he quy chieu voi SystemClock.
@@ -547,7 +546,7 @@ public class GameTranslateService extends Service {
         }
         final long oldTimestamp = previousTimestamp;
         pendingCapture = () -> captureFrame(scanId, 0, oldTimestamp);
-        handler.postDelayed(pendingCapture, hasVisibleLabels ? HIDE_BEFORE_CAPTURE_MS : 0);
+        handler.postDelayed(pendingCapture, manualCapture ? HIDE_BEFORE_CAPTURE_MS : 0);
     }
 
     private void captureFrame(int scanId, int attempt, long oldTimestamp) {
