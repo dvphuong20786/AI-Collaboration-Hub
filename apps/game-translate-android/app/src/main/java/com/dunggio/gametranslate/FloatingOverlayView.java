@@ -19,8 +19,11 @@ import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.util.List;
 
 /**
  * Cua so noi nho, chi nhan cham trong dien tich panel (khong chan game ben ngoai).
@@ -33,13 +36,12 @@ final class FloatingOverlayView {
     private final TextView toggleButton;
     private final TextView settingsButton;
     private final ScrollView settingsPanel;
-    private final TextView noiDungDocDayDu;
     private final TextView providerButton;
     private final RadioGroup quickProviderOptions;
     private final RadioButton quickOffline;
     private final RadioButton quickFlash;
     private final RadioButton quickLite;
-    private final TextView quickProviderStatus;
+    private final LinearLayout geminiProjectList;
     private boolean syncingProviderOptions;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
@@ -102,13 +104,12 @@ final class FloatingOverlayView {
             toggleButton = null;
             settingsButton = null;
             settingsPanel = null;
-            noiDungDocDayDu = null;
             providerButton = null;
             quickProviderOptions = null;
             quickOffline = null;
             quickFlash = null;
             quickLite = null;
-            quickProviderStatus = null;
+            geminiProjectList = null;
         } else {
             SharedPreferences prefs = context.getSharedPreferences(
                     GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -232,7 +233,6 @@ final class FloatingOverlayView {
             offlineChoice.setText("Offline — ML Kit");
             offlineChoice.setTextColor(Color.WHITE);
             offlineChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            choices.addView(offlineChoice);
             RadioButton flashChoice = new RadioButton(context);
             flashChoice.setId(View.generateViewId());
             flashChoice.setText("Online — Gemini Flash 2.5");
@@ -245,12 +245,17 @@ final class FloatingOverlayView {
             liteChoice.setTextColor(Color.WHITE);
             liteChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             choices.addView(liteChoice);
+            choices.addView(offlineChoice);
             options.addView(choices);
-            TextView onlineStatus = new TextView(context);
-            onlineStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            onlineStatus.setTextColor(Color.rgb(255, 226, 168));
-            onlineStatus.setPadding(0, dp(context, 3), 0, dp(context, 5));
-            options.addView(onlineStatus);
+            TextView projectTitle = new TextView(context);
+            projectTitle.setText("PROJECT  ·  ĐÃ DÙNG / NGÀY (TRÊN MÁY)");
+            projectTitle.setTextColor(Color.rgb(159, 218, 255));
+            projectTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            projectTitle.setPadding(0, dp(context, 9), 0, dp(context, 3));
+            options.addView(projectTitle);
+            LinearLayout projects = new LinearLayout(context);
+            projects.setOrientation(LinearLayout.VERTICAL);
+            options.addView(projects);
             choices.setOnCheckedChangeListener((group, selectedId) -> {
                 if (syncingProviderOptions) return;
                 boolean offline = selectedId == offlineChoice.getId();
@@ -261,19 +266,17 @@ final class FloatingOverlayView {
                 if (!offline) {
                     try {
                         if (GeminiKeyStore.doc(context) == null) {
-                            prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
-                                    "Thiếu khóa Gemini — nhập trong app")
-                                    .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                                            GameTranslateService.PROVIDER_OFFLINE).apply();
-                            capNhatNguonDich(GameTranslateService.PROVIDER_OFFLINE);
-                            return;
+                            GeminiKeyStore.napDanhSachDongGoi(context, true);
                         }
-                    } catch (GeneralSecurityException error) {
-                        prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
-                                "Khóa lỗi — nhập lại trong app")
-                                .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                                        GameTranslateService.PROVIDER_OFFLINE).apply();
+                        if (GeminiKeyStore.doc(context) == null) {
+                            throw new GeneralSecurityException("APK không có key hợp lệ");
+                        }
+                    } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
+                        prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                                GameTranslateService.PROVIDER_OFFLINE).apply();
                         capNhatNguonDich(GameTranslateService.PROVIDER_OFFLINE);
+                        Toast.makeText(context, "Không có key Gemini trong APK",
+                                Toast.LENGTH_SHORT).show();
                         return;
                     }
                 }
@@ -287,35 +290,6 @@ final class FloatingOverlayView {
                                         " — bấm Dịch mới gửi API").apply();
                 capNhatNguonDich(offline ? GameTranslateService.PROVIDER_OFFLINE :
                         GameTranslateService.PROVIDER_GEMINI);
-            });
-
-            // Nhãn tại vị trí gốc có thể bị ẩn khi không đủ chỗ để đọc trọn.
-            // Người chơi vẫn đọc được toàn văn ngay trong bảng ⚙ khi cần.
-            TextView nutDocDayDu = new TextView(context);
-            nutDocDayDu.setText("▸ Đọc toàn bộ bản dịch");
-            nutDocDayDu.setContentDescription("Mở bản dịch đầy đủ không bị cắt chữ");
-            nutDocDayDu.setTextColor(Color.rgb(159, 218, 255));
-            nutDocDayDu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            nutDocDayDu.setPadding(0, dp(context, 7), 0, dp(context, 3));
-            options.addView(nutDocDayDu);
-
-            ScrollView khungDocDayDu = new ScrollView(context);
-            khungDocDayDu.setVisibility(View.GONE);
-            LinearLayout.LayoutParams khungParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 76));
-            options.addView(khungDocDayDu, khungParams);
-            TextView noiDung = new TextView(context);
-            noiDung.setText("Chưa có bản dịch. Hãy bấm ⟳ Dịch.");
-            noiDung.setTextColor(Color.WHITE);
-            noiDung.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            noiDung.setPadding(dp(context, 2), dp(context, 2),
-                    dp(context, 2), dp(context, 5));
-            khungDocDayDu.addView(noiDung);
-            nutDocDayDu.setOnClickListener(v -> {
-                boolean dangMo = khungDocDayDu.getVisibility() != View.VISIBLE;
-                khungDocDayDu.setVisibility(dangMo ? View.VISIBLE : View.GONE);
-                nutDocDayDu.setText(dangMo ? "▾ Thu gọn bản dịch" : "▸ Đọc toàn bộ bản dịch");
-                manualRoot.post(this::ensureInDisplay);
             });
 
             // Chỉ đổi độ trong suốt nền của cả ba nút; chữ/icon vẫn sắc nét.
@@ -344,18 +318,15 @@ final class FloatingOverlayView {
             toggleButton = toggle;
             settingsButton = settings;
             settingsPanel = optionsScroll;
-            noiDungDocDayDu = noiDung;
             providerButton = source;
             quickProviderOptions = choices;
             quickOffline = offlineChoice;
             quickFlash = flashChoice;
             quickLite = liteChoice;
-            quickProviderStatus = onlineStatus;
+            geminiProjectList = projects;
             capNhatNguonDich(prefs.getString(
                     GameTranslateService.PREF_TRANSLATION_PROVIDER,
                     GameTranslateService.PROVIDER_OFFLINE));
-            capNhatTrangThaiGemini(prefs.getString(
-                    GameTranslateService.PREF_GEMINI_STATUS, "Chưa dùng Gemini Online"));
             root = manualRoot;
             captionText = null;
         }
@@ -376,13 +347,7 @@ final class FloatingOverlayView {
 
     void capNhatNguonDich(String provider) {
         if (providerButton != null) {
-            if (GameTranslateService.PROVIDER_GEMINI.equals(provider)) {
-                String project = GeminiKeyStore.tenDuAnDaChon(providerButton.getContext());
-                providerButton.setText("Nguồn dịch — Gemini (" +
-                        (project.isEmpty() ? "khóa nhập tay" : project) + "):");
-            } else {
-                providerButton.setText("Nguồn dịch — Offline:");
-            }
+            providerButton.setText("CHẾ ĐỘ DỊCH");
         }
         if (quickProviderOptions != null) {
             SharedPreferences prefs = quickProviderOptions.getContext().getSharedPreferences(
@@ -400,12 +365,48 @@ final class FloatingOverlayView {
                 syncingProviderOptions = false;
             }
         }
+        capNhatDanhSachDuAn();
     }
 
-    void capNhatTrangThaiGemini(String message) {
-        if (quickProviderStatus != null) {
-            quickProviderStatus.setText("Trạng thái: " + message);
+    void capNhatDanhSachDuAn() {
+        if (geminiProjectList == null) return;
+        Context context = geminiProjectList.getContext();
+        SharedPreferences prefs = context.getSharedPreferences(
+                GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
+        String model = GeminiModelPolicy.normalize(prefs.getString(
+                GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
+        List<String> projects = GeminiKeyStore.danhSachDuAn(context);
+        String selected = GeminiKeyStore.tenDuAnDaChon(context);
+        geminiProjectList.removeAllViews();
+        if (projects.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText("APK chưa có danh sách project");
+            empty.setTextColor(Color.WHITE);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            geminiProjectList.addView(empty);
+            return;
         }
+        RadioGroup projectGroup = new RadioGroup(context);
+        projectGroup.setOrientation(RadioGroup.VERTICAL);
+        for (String project : projects) {
+            int[] usage = GeminiUsageStats.homNay(context, project, model);
+            RadioButton projectChoice = new RadioButton(context);
+            projectChoice.setId(View.generateViewId());
+            projectChoice.setText(project + "   " + usage[0] + "/" +
+                    GeminiModelPolicy.requestsPerDay(model) + " lượt" +
+                    (GeminiUsageStats.conHanMuc(context, project, model) ? "" :
+                            " · Chờ quota"));
+            projectChoice.setTextColor(Color.WHITE);
+            projectChoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            projectGroup.addView(projectChoice);
+            if (project.equals(selected)) projectGroup.check(projectChoice.getId());
+            projectChoice.setOnClickListener(v -> {
+                if (!project.equals(GeminiKeyStore.tenDuAnDaChon(context))) {
+                    GeminiKeyStore.chonDuAn(context, project);
+                }
+            });
+        }
+        geminiProjectList.addView(projectGroup);
     }
 
     void show() {
@@ -484,11 +485,6 @@ final class FloatingOverlayView {
         if (captionText == null || !attached || text.contentEquals(captionText.getText())) return;
         captionText.setText(text);
         root.post(this::ensureInDisplay);
-    }
-
-    void capNhatBanDichDayDu(String text) {
-        if (noiDungDocDayDu == null || TextUtils.equals(noiDungDocDayDu.getText(), text)) return;
-        noiDungDocDayDu.setText(text);
     }
 
     Rect getBounds() {
