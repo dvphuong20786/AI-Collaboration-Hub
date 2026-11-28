@@ -42,6 +42,11 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Chạm các nút game ngoài khung phụ đề vẫn được; chạm bên trong khung để kéo không vô tình điều khiển game.
 - [ ] Khi khung dịch che chữ tiếng Anh, thử kéo khung đi: OCR nhận lại được chữ ở vùng vừa được giải phóng.
 - [ ] **Đúng vị trí:** để yên 15 giây sau lần quét không có đợt nhấp nháy tự động; bấm **⟳ Dịch** 3 lần nhanh không crash và tiếp tục làm mới sau khi lần trước kết thúc.
+- [ ] Nút **Ẩn** nằm ngay dưới **⟳ Dịch**. Bấm Ẩn: tất cả nhãn Việt biến mất, hai nút vẫn còn; bấm **Hiện**: nhãn xuất hiện tức thì đúng vị trí cũ, không gọi OCR lại.
+- [ ] Thanh **Cỡ chữ dịch** mặc định 90%; kéo tới 70%, 110% và trở về 90% khi overlay đang hiển thị: kích thước nhãn đổi ngay, không bắt buộc Dừng/Bắt đầu lại; cài đặt được nhớ giữa các lần mở app.
+- [ ] Kiểm tra phụ đề nổi cũng thay đổi cỡ chữ theo thanh chỉnh, và nhãn vẫn không chồng che nhau quá nhiều khi tăng cỡ.
+- [ ] Giữ trạng thái ẩn trong lúc OCR đang chạy và khi dịch trả kết quả trễ; nhãn không tự bật lại. Bấm **⟳ Dịch** khi đang ẩn: hiện nhãn và quét lại.
+- [ ] Kéo cụm hai nút sang nơi khác, chạm riêng từng nút không nhầm thao tác, xoay ngang/dọc không mất nút.
 - [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn ở chế độ đúng vị trí không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy chỉ lúc làm mới (khoảng 50 ms).
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
 - [ ] Kiểm tra nhiều nhãn dịch và khi dịch từng dòng trả kết quả khác thời điểm: nhãn đã có không bị xóa rồi tạo lại.
