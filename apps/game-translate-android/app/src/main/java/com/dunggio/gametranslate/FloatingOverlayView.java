@@ -268,16 +268,9 @@ final class FloatingOverlayView {
                         if (GeminiKeyStore.doc(context) == null) {
                             GeminiKeyStore.napDanhSachDongGoi(context, true);
                         }
-                        if (GeminiKeyStore.doc(context) == null) {
-                            throw new GeneralSecurityException("APK không có key hợp lệ");
-                        }
                     } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-                        prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                                GameTranslateService.PROVIDER_OFFLINE).apply();
-                        capNhatNguonDich(GameTranslateService.PROVIDER_OFFLINE);
-                        Toast.makeText(context, "Không có key Gemini trong APK",
+                        Toast.makeText(context, "Chưa đọc được key Gemini trong APK",
                                 Toast.LENGTH_SHORT).show();
-                        return;
                     }
                 }
                 prefs.edit().putString(GeminiModelPolicy.PREF_MODEL, model)

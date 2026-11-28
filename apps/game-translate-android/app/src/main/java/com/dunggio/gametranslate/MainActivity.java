@@ -32,6 +32,8 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 101;
+    private static final String PREF_DA_CHON_GEMINI_MAC_DINH =
+            "gemini_online_default_applied_v036";
     private TextView status;
     private SeekBar textSizeBar;
     private TextView textSizeLabel;
@@ -60,6 +62,20 @@ public class MainActivity extends Activity {
             prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
                     "Không nạp được key đóng gói: " + error.getMessage()).apply();
         }
+        // Một lần cho cả máy cài cũ: mặc định online khi APK có key.
+        // Những lần mở sau giữ nguyên lựa chọn Offline/Flash của người dùng.
+        if (!prefs.getBoolean(PREF_DA_CHON_GEMINI_MAC_DINH, false)) {
+            boolean dangOnline = GameTranslateService.PROVIDER_GEMINI.equals(prefs.getString(
+                    GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                    GameTranslateService.PROVIDER_OFFLINE));
+            SharedPreferences.Editor caiDat = prefs.edit()
+                    .putBoolean(PREF_DA_CHON_GEMINI_MAC_DINH, true)
+                    .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                            GameTranslateService.PROVIDER_GEMINI);
+            if (!dangOnline) caiDat.putString(GeminiModelPolicy.PREF_MODEL,
+                    GeminiModelPolicy.MODE_LITE);
+            caiDat.apply();
+        }
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(35), dp(22), dp(22));
@@ -85,7 +101,7 @@ public class MainActivity extends Activity {
         TextView description = new TextView(this);
         description.setText("Dịch chữ tiếng Anh trong game sang tiếng Việt, hiện trực tiếp trên màn hình game.\n\n" +
                 "• Không cần root và không sửa game.\n" +
-                "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
+                "• Lần đầu cần Internet để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
                 "• Đúng vị trí: nhấn ⟳ Dịch; Ẩn / Hiện để chơi tiếp; ⚙ để chỉnh ngay trên game.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
@@ -120,13 +136,9 @@ public class MainActivity extends Activity {
         offlineButtonId = offlineOption.getId();
         flashButtonId = flashOption.getId();
         liteButtonId = liteOption.getId();
-        boolean savedOnline = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
+        boolean savedOnline = GameTranslateService.PROVIDER_GEMINI.equals(
                 prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                         GameTranslateService.PROVIDER_OFFLINE));
-        if (!savedOnline) {
-            prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                    GameTranslateService.PROVIDER_OFFLINE).apply();
-        }
         String savedModel = GeminiModelPolicy.normalize(prefs.getString(
                 GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
         providerGroup.check(!savedOnline ? offlineOption.getId() :
@@ -203,13 +215,7 @@ public class MainActivity extends Activity {
                     GeminiKeyStore.napDanhSachDongGoi(this, true);
                     refreshGeminiProjects();
                 } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-                    status.setText("Không đọc được danh sách project trong APK: " +
-                            error.getMessage());
-                }
-                if (!hasGeminiKey()) {
-                    group.check(offlineOption.getId());
-                    status.setText("APK chưa có key hợp lệ. Hãy kiểm tra file key.txt khi build.");
-                    return;
+                    status.setText("Chưa nạp được key từ APK: " + error.getMessage());
                 }
             }
             SharedPreferences.Editor changes = prefs.edit()
@@ -221,9 +227,9 @@ public class MainActivity extends Activity {
                             GeminiModelPolicy.MODE_FLASH : GeminiModelPolicy.MODE_LITE);
             changes.apply();
             refreshGeminiProjects();
-            status.setText(online
-                    ? "Đã chọn Gemini; chỉ gửi khi bấm ⟳ Dịch."
-                    : "Đã chọn ML Kit Offline.");
+            status.setText(!online ? "Đã chọn ML Kit Offline." :
+                    hasGeminiKey() ? "Đã chọn Gemini; bấm ⟳ Dịch để sử dụng." :
+                            "Đã chọn Gemini; APK chưa có key, hãy build lại bằng ▶ Run.");
         });
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -254,7 +260,7 @@ public class MainActivity extends Activity {
         if (providerOptions != null) {
             SharedPreferences prefs = getSharedPreferences(
                     GameTranslateService.PREFS_NAME, MODE_PRIVATE);
-            boolean online = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
+            boolean online = GameTranslateService.PROVIDER_GEMINI.equals(
                     prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                             GameTranslateService.PROVIDER_OFFLINE));
             String model = GeminiModelPolicy.normalize(prefs.getString(
@@ -388,7 +394,7 @@ public class MainActivity extends Activity {
             getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                     .edit().remove(GameTranslateService.PREF_LAST_ERROR).apply();
             startForegroundService(service);
-            status.setText("Đang mở trình dịch. Hãy vào game; lần đầu cần tải mô hình bằng Wi-Fi.");
+            status.setText("Đang mở trình dịch. Hãy vào game; lần đầu cần Internet tải mô hình.");
         } catch (RuntimeException error) {
             status.setText("Không khởi động được trình dịch: " + error.getMessage());
         }
