@@ -21,7 +21,7 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Bấm Bắt đầu, đồng ý chụp toàn màn hình; Android 14+ chỉ chọn màn hình
   mặc định nếu One UI hỗ trợ tùy chọn API.
 - [ ] Chế độ **Đúng vị trí** được chọn mặc định khi cài mới hoặc cập nhật từ v0.2.0. Nhấn nút nổi **⟳ Dịch** mới quét tiếp; không tự quét liên tục. Chọn **Phụ đề nổi** nếu muốn tự động và kéo tiêu đề để tránh che chữ gốc.
-- [ ] Chế độ **Đúng vị trí**: bản dịch đè ngay góc trên-trái của chữ tiếng Anh, không tự đẩy nhãn để tránh chồng lấn, có nút nổi **⟳ Dịch**; chạm nút hoặc **Làm mới** trong thông báo mới quét lại.
+- [ ] Chế độ **Đúng vị trí**: bản dịch đè ngay góc trên-trái của chữ tiếng Anh, không tự đẩy nhãn và không che mất các nhãn khác (chỉ chấp nhận giao nhỏ tối đa 3dp mỗi chiều), có nút nổi **⟳ Dịch**; chạm nút hoặc **Làm mới** trong thông báo mới quét lại.
 - [ ] Đổi chế độ trong app rồi **Dừng → Bắt đầu**: service dùng đúng chế độ đã chọn; sau lần chuyển mặc định của v0.2.1, bản cập nhật tiếp theo không làm mất lựa chọn.
 - [ ] Thử chạm/liên tục kéo, vuốt và bấm nút game **ngay dưới chữ dịch**:
   không bị lớp phủ chặn.
@@ -46,6 +46,7 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
 - [ ] Kiểm tra nhiều nhãn dịch và khi dịch từng dòng trả kết quả khác thời điểm: nhãn đã có không bị xóa rồi tạo lại.
 - [ ] Nhãn dịch không nhấp nháy quá mức và không nhân đôi khi game đứng yên.
+- [ ] Trên màn nhiều chữ, kiểm tra hai cột thẻ **Sharp Will** / **Jumping Shot**: nhãn xuống dòng và giảm font nếu thiếu chỗ; các nhãn không che nhau quá 3dp mỗi chiều. Khi không còn diện tích đọc được, nhãn ưu tiên thấp có thể tạm ẩn.
 - [ ] Trên Samsung A04s xoay ngang, chụp màn hình trước/sau: nhãn Việt bắt đầu đúng góc trên-trái của chữ Anh (đặc biệt kiểm tra Outfits, Exclusive, Sharp Will, Unlock), không bị dịch ngang ~40 px.
 - [ ] OCR nhận 2 dòng cho lá bài: `Deal 6 damage 2 times. Draw 2 cards` → `Gây 6 sát thương 2 lần. Rút 2 lá bài.`; `Deal 10 damage. Add 2 Stab to your hand` → `Gây 10 sát thương. Thêm 2 lá Stab vào tay.`.
 - [ ] `Sharp Will`, `Jumping Shot`, `Outfits`, `Exclusive`, `Unlock` dùng thuật ngữ game; câu chưa có trong từ điển vẫn đi qua ML Kit và có thể cần sửa tiếp.
