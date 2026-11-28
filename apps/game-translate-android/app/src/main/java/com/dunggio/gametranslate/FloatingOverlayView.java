@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -28,6 +29,7 @@ final class FloatingOverlayView {
     private final TextView toggleButton;
     private final TextView settingsButton;
     private final LinearLayout settingsPanel;
+    private final TextView noiDungDocDayDu;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
@@ -87,6 +89,7 @@ final class FloatingOverlayView {
             toggleButton = null;
             settingsButton = null;
             settingsPanel = null;
+            noiDungDocDayDu = null;
         } else {
             SharedPreferences prefs = context.getSharedPreferences(
                     GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -194,6 +197,35 @@ final class FloatingOverlayView {
             sizeBar.setProgress(currentSize);
             options.addView(sizeBar);
 
+            // Nhãn tại vị trí gốc có thể bị rút gọn để tránh che game.
+            // Người chơi vẫn đọc được toàn văn ngay trong bảng ⚙ khi cần.
+            TextView nutDocDayDu = new TextView(context);
+            nutDocDayDu.setText("▸ Đọc toàn bộ bản dịch");
+            nutDocDayDu.setContentDescription("Mở bản dịch đầy đủ không bị cắt chữ");
+            nutDocDayDu.setTextColor(Color.rgb(159, 218, 255));
+            nutDocDayDu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            nutDocDayDu.setPadding(0, dp(context, 7), 0, dp(context, 3));
+            options.addView(nutDocDayDu);
+
+            ScrollView khungDocDayDu = new ScrollView(context);
+            khungDocDayDu.setVisibility(View.GONE);
+            LinearLayout.LayoutParams khungParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 76));
+            options.addView(khungDocDayDu, khungParams);
+            TextView noiDung = new TextView(context);
+            noiDung.setText("Chưa có bản dịch. Hãy bấm ⟳ Dịch.");
+            noiDung.setTextColor(Color.WHITE);
+            noiDung.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            noiDung.setPadding(dp(context, 2), dp(context, 2),
+                    dp(context, 2), dp(context, 5));
+            khungDocDayDu.addView(noiDung);
+            nutDocDayDu.setOnClickListener(v -> {
+                boolean show = khungDocDayDu.getVisibility() != View.VISIBLE;
+                khungDocDayDu.setVisibility(show ? View.VISIBLE : View.GONE);
+                nutDocDayDu.setText(show ? "▾ Thu gọn bản dịch" : "▸ Đọc toàn bộ bản dịch");
+                manualRoot.post(this::ensureInDisplay);
+            });
+
             // Chi doi do trong suot NEN, chu va nut bam van sac net.
             int opacity = Math.round(255f * (100 - transparency) / 100f);
             background.setColor(Color.argb(opacity, 22, 34, 54));
@@ -218,6 +250,7 @@ final class FloatingOverlayView {
             toggleButton = toggle;
             settingsButton = settings;
             settingsPanel = options;
+            noiDungDocDayDu = noiDung;
             root = manualRoot;
             captionText = null;
         }
@@ -288,6 +321,11 @@ final class FloatingOverlayView {
         if (captionText == null || !attached || text.contentEquals(captionText.getText())) return;
         captionText.setText(text);
         root.post(this::ensureInDisplay);
+    }
+
+    void updateFullTranslations(String text) {
+        if (noiDungDocDayDu == null || TextUtils.equals(noiDungDocDayDu.getText(), text)) return;
+        noiDungDocDayDu.setText(text);
     }
 
     Rect getBounds() {

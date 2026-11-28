@@ -15,7 +15,37 @@ permissions:
   contents: read
 
 jobs:
+  review-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify offline translation and OCR rules (no APK build)
+        run: |
+          mkdir -p build/game-translation-tests
+          javac -encoding UTF-8 -d build/game-translation-tests \
+            app/src/main/java/com/dunggio/gametranslate/GameTranslationRules.java \
+            app/src/main/java/com/dunggio/gametranslate/TranslationQueuePolicy.java \
+            app/src/main/java/com/dunggio/gametranslate/OcrParagraphGrouper.java \
+            tests/com/dunggio/gametranslate/GameTranslationRulesTest.java \
+            tests/com/dunggio/gametranslate/TranslationQueuePolicyTest.java \
+            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java
+          java -cp build/game-translation-tests com.dunggio.gametranslate.GameTranslationRulesTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.TranslationQueuePolicyTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.OcrParagraphGrouperTest
+        working-directory: apps/game-translate-android
+
   build:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

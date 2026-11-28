@@ -63,6 +63,24 @@ public class TranslationQueuePolicyTest {
                 Arrays.asList("Line 1"), new HashSet<>(), new HashSet<>(),
                 new HashMap<>(), now, 0).isEmpty(),
                 "Zero capacity must not launch tasks");
+
+        check(TranslationQueuePolicy.delayUntilRetry(
+                Arrays.asList("Line 2", "Line 1"), new HashSet<>(), new HashSet<>(),
+                retry, now) == 2000L,
+                "Manual mode must schedule a retry without another OCR scan");
+        retry.put("Line 1", Long.MAX_VALUE);
+        check(TranslationQueuePolicy.delayUntilRetry(
+                Arrays.asList("Line 1"), new HashSet<>(), new HashSet<>(),
+                retry, now) == -1,
+                "Do not repeatedly retry exhausted translations");
+        check(TranslationQueuePolicy.delayUntilRetry(
+                Arrays.asList("Line 2"), new HashSet<>(), new HashSet<>(),
+                retry, now + 2000L) == -1,
+                "An expired deadline is already eligible for immediate selection");
+        check(TranslationQueuePolicy.delayUntilRetry(
+                Arrays.asList("Line 2"), new HashSet<>(),
+                new HashSet<>(Arrays.asList("Line 2")), retry, now) == -1,
+                "Do not schedule an unnecessary timer for an active task");
         System.out.println("Passed " + checks + " translation queue assertions.");
     }
 }

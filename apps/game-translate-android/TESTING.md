@@ -26,6 +26,7 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Thử chạm/liên tục kéo, vuốt và bấm nút game **ngay dưới chữ dịch**:
   không bị lớp phủ chặn.
 - [ ] Xoay ngang/dọc nhiều lần; OCR không bị lệch vùng chữ, không crash.
+- [ ] Kéo cụm nút nổi xuống sát đáy màn dọc, **không bấm Dịch**, rồi xoay ngang: nút vẫn nằm trong màn ngang và bấm được ngay. Lặp lại khi OCR đang chạy để kiểm tra kết quả cũ không vẽ sai tọa độ.
 - [ ] Bấm Dừng từ thông báo, sau đó khởi động lại phiên chụp mới.
 - [ ] Tắt quyền chụp màn hình từ hệ thống; service dừng và gỡ overlay.
 - [ ] Từ chối quyền thông báo; vẫn có thể quay lại app để dừng dịch.
@@ -48,6 +49,7 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Giữ trạng thái ẩn trong lúc OCR đang chạy và khi dịch trả kết quả trễ; nhãn không tự bật lại. Bấm **⟳ Dịch** khi đang ẩn: hiện nhãn và quét lại.
 - [ ] Biểu tượng **⚙** nhỏ nằm cạnh hai nút; bấm để mở cài đặt trên game, bấm lại để đóng; kéo cả cụm vẫn hoạt động. Thanh **Nền nút trong suốt 0–85%** chỉ thay đổi nền hai nút, không làm mờ chữ của nút. Kiểm tra mặc định 40%, lưu lại sau khi Dừng/Bắt đầu, xoay màn hình không mất trạng thái.
 - [ ] Thanh cỡ chữ trong ⚙ đồng bộ với thanh ở MainActivity: đổi lúc đang dịch thì overlay cập nhật ngay; quay về app hiển thị đúng mức đã chọn. Bấm Ẩn hoặc Dịch khi bảng cài đặt mở thì bảng tự thu gọn.
+- [ ] Trong ⚙ bấm **Đọc toàn bộ bản dịch**, cuộn để đọc đoạn Việt dài bị cắt `…` hoặc bị ẩn vì không đủ chỗ; đóng/mở ⚙ và Ẩn/Hiện vẫn đúng. Thử trên màn ngang nhỏ để kiểm tra bảng không tràn khỏi cạnh dưới.
 - [ ] **Hai nút nhỏ gọn**: `⟳ Dịch` nằm trên `Ẩn/Hiện` với font 12sp, đệm 6dp ngang/4dp dọc, không che chữ `Default` hay nội dung game khi để gần góc trái; kéo cụm hai nút sang nơi khác, chạm riêng từng nút không nhầm thao tác, xoay ngang/dọc không mất nút.
 - [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn ở chế độ đúng vị trí không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy chỉ lúc làm mới (khoảng 50 ms).
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
@@ -56,8 +58,10 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Trên màn nhiều chữ, kiểm tra hai cột thẻ **Sharp Will** / **Jumping Shot**: nhãn xuống dòng và giảm font nếu thiếu chỗ; các nhãn không che nhau quá 3dp mỗi chiều. Khi không còn diện tích đọc được, nhãn ưu tiên thấp có thể tạm ẩn.
 - [ ] Trên Samsung A04s xoay ngang, chụp màn hình trước/sau: nhãn Việt bắt đầu đúng góc trên-trái của chữ Anh (đặc biệt kiểm tra Outfits, Exclusive, Sharp Will, Unlock), không bị dịch ngang ~40 px.
 - [ ] **Truyện nhiều dòng** trên màn `Cards / Story` (ảnh phản hồi ngày 28-11): tiếng Anh thành 1–2 đoạn liên tục; lớp Việt bắt đầu từ góc trên-trái đoạn gốc, không tạo 5–10 hộp nhỏ chồng nhau. Đoạn nhiều dòng bắt đầu bằng chữ hoa vẫn được ghép, không nuốt nhãn menu (`Outfits`, `Default`, `Unlock condition`).
+- [ ] **Hồi quy OCR 0.2.4:** hai dòng căn giữa lệch lề trái 75 px vẫn thành một đoạn; dòng hoa sau khoảng cách 9 px vẫn ghép; hai cột và hai tiêu đề ngắn riêng biệt không bị ghép nhầm.
 - [ ] **Dịch thủ công dùng ảnh OCR đầy đủ 100% kích thước**, phụ đề tự động 82%; so sánh chữ nhỏ trên A04s, ghi nhận thời gian phản hồi và kết quả.
 - [ ] **Hàng đợi 4 slot**: đặt màn có >4 đoạn chưa cache; chỉ bấm ⟳ Dịch đúng 1 lần và đợi, tất cả đoạn ưu tiên phải lần lượt có dịch, không kẹt 4 đoạn đầu. Thử một request timeout; kết quả cũ trả muộn không ghi đè sau timeout.
+- [ ] Khi một đoạn dịch lỗi trong chế độ thủ công, **không bấm Dịch thêm**, sau 12 giây app tự thử lại đúng một lần; nếu vẫn lỗi thì dừng retry để tránh hao pin. Bấm ⟳ Dịch để cấp lại lượt thử. Dừng service trước hạn chờ phải hủy timer.
 - [ ] OCR nhận 2 dòng cho lá bài: `Deal 6 damage 2 times. Draw 2 cards` → `Gây 6 sát thương 2 lần. Rút 2 lá bài.`; `Deal 10 damage. Add 2 Stab to your hand` → `Gây 10 sát thương. Thêm 2 lá Stab vào tay.`.
 - [ ] `Sharp Will`, `Jumping Shot`, `Outfits`, `Exclusive`, `Unlock` dùng thuật ngữ game; câu chưa có trong từ điển vẫn đi qua ML Kit và có thể cần sửa tiếp.
 - [ ] Đo khi màn hình game có hơn 12 dòng: ưu tiên được câu thoại quan trọng.
