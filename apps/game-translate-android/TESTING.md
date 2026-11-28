@@ -17,6 +17,8 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 
 ## 2. Samsung A04s — quyền và vòng đời
 
+- [ ] **0.3.7 — Đóng hẳn trong ⚙:** mở game, dịch ít nhất một nhãn, bấm ⚙ rồi **✕ Đóng hẳn** ở đầu bảng. Chữ dịch, toàn bộ nút ⚙/Dịch/Ẩn-Hiện, bảng cài đặt và thông báo dịch biến mất; quyền chụp màn hình của phiên được dừng; không còn quét OCR hay gọi Gemini. Bấm **×** trên cụm nút chỉ thu gọn bảng, không dừng service. Mở lại app, bấm **Bắt đầu dịch** và cấp quyền chụp mới phải hoạt động bình thường.
+- [ ] **0.3.7 — dừng trong lúc đang xử lý:** bấm Đóng hẳn lúc OCR hoặc Gemini đang chờ phản hồi; kết quả muộn không được vẽ nhãn hay mở lại nút nổi. Chuyển ngang/dọc rồi thử lại; không crash và không di chuyển các nút khi chỉ mở/đóng ⚙.
 - [ ] Cài APK debug, mở app, cấp quyền Xuất hiện trên cùng.
 - [ ] Bấm Bắt đầu, đồng ý chụp toàn màn hình; Android 14+ chỉ chọn màn hình
   mặc định nếu One UI hỗ trợ tùy chọn API.
