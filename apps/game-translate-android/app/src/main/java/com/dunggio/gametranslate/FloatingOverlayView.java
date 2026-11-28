@@ -46,6 +46,7 @@ final class FloatingOverlayView {
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
+    private final Runnable onClose;
     private final boolean captionMode;
     private final int padding;
     private final int preferredWidth;
@@ -61,10 +62,11 @@ final class FloatingOverlayView {
     private int settingsAnchorY;
 
     FloatingOverlayView(Context context, WindowManager manager, boolean showCaption,
-                        Runnable refreshAction, Runnable toggleAction) {
+                        Runnable refreshAction, Runnable toggleAction, Runnable closeAction) {
         windowManager = manager;
         onRefresh = refreshAction;
         onToggle = toggleAction;
+        onClose = closeAction;
         captionMode = showCaption;
         padding = dp(context, 8);
         preferredWidth = dp(context, 300);
@@ -198,6 +200,26 @@ final class FloatingOverlayView {
                     settingsHeight(context, displayHeight));
             optionsParams.topMargin = dp(context, 4);
             manualRoot.addView(optionsScroll, optionsParams);
+
+            // Đóng hẳn phiên dịch, không chỉ thu gọn bảng cài đặt.
+            // Đặt ở đầu bảng để không phải cuộn qua danh sách project.
+            LinearLayout closeRow = new LinearLayout(context);
+            closeRow.setGravity(Gravity.END);
+            TextView closeButton = new TextView(context);
+            closeButton.setText("✕ Đóng hẳn");
+            closeButton.setContentDescription("Dừng dịch, tắt toàn bộ nút nổi và chữ dịch");
+            closeButton.setTextColor(Color.WHITE);
+            closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            closeButton.setGravity(Gravity.CENTER);
+            closeButton.setPadding(dp(context, 9), dp(context, 5),
+                    dp(context, 9), dp(context, 5));
+            GradientDrawable closeBackground = new GradientDrawable();
+            closeBackground.setColor(Color.argb(180, 127, 43, 43));
+            closeBackground.setCornerRadius(dp(context, 6));
+            closeButton.setBackground(closeBackground);
+            closeButton.setOnClickListener(v -> onClose.run());
+            closeRow.addView(closeButton);
+            options.addView(closeRow);
 
             TextView opacityLabel = new TextView(context);
             opacityLabel.setTextColor(Color.WHITE);

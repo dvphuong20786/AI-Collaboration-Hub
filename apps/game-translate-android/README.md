@@ -10,6 +10,7 @@ Không sửa APK của game và không cần root.
 
 ## Tính năng bản thử nghiệm
 
+- **Bản 0.3.7 — nút Đóng hẳn trên game:** mở ⚙, bấm **✕ Đóng hẳn** ở đầu bảng để kết thúc phiên dịch ngay: gỡ toàn bộ chữ Việt, ba nút nổi và thông báo dịch đang chạy, đồng thời dừng chụp màn hình. Muốn dùng lại, mở GameTranslate VI và bấm **Bắt đầu dịch** để cấp quyền chụp cho phiên mới. Nút **×** trên cụm điều khiển vẫn chỉ thu gọn cài đặt.
 - Chụp nội dung màn hình qua MediaProjection sau khi người dùng chấp thuận.
 - Nhận dạng chữ Latin bằng ML Kit Text Recognition (mô hình OCR đóng gói trong app).
 - Dịch **English → Vietnamese** trên thiết bị bằng ML Kit Translation. Lần dùng đầu tiên cần mạng để tải gói ngôn ngữ; các lần sau hoạt động offline với mô hình đã tải.
@@ -94,7 +95,7 @@ APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build t
 3. Chế độ mặc định là **Đúng vị trí**, làm mới bằng nút **⟳ Dịch**; không còn lựa chọn Phụ đề nổi tự động.
 4. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
 5. Chờ tải model dịch lần đầu (Wi-Fi hoặc 4G/5G), sau đó mở game và bấm **⟳ Dịch** trên màn hình khi cần làm mới.
-6. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
+6. Muốn dừng: ngay trên game mở **⚙ → ✕ Đóng hẳn**, hoặc kéo thanh thông báo chọn **Dừng dịch**, hoặc quay về app bấm **Dừng**.
 
 ### Cấu hình dịch Online (mặc định Gemini Flash-Lite 3.1)
 

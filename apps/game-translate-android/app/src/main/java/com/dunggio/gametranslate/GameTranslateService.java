@@ -529,7 +529,8 @@ public class GameTranslateService extends Service {
         }
         // Cua so nho co the keo: caption tu dong hoac nut lam moi thu cong.
         floatingView = new FloatingOverlayView(this, windowManager,
-                isCaptionMode(), this::requestManualRefresh, this::toggleLabelsVisibility);
+                isCaptionMode(), this::requestManualRefresh, this::toggleLabelsVisibility,
+                this::stopSelf);
         floatingView.updateTextScale(translationTextScale);
         floatingView.show();
     }
@@ -1401,6 +1402,7 @@ public class GameTranslateService extends Service {
             translationPreferences.unregisterOnSharedPreferenceChangeListener(settingsListener);
         }
         running = false;
+        stopForeground(STOP_FOREGROUND_REMOVE);
         frameId++;
         handler.removeCallbacks(scanRunnable);
         handler.removeCallbacks(lichThuLaiDich);
