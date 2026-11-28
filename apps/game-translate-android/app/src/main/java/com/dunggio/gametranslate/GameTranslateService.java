@@ -767,6 +767,7 @@ public class GameTranslateService extends Service {
         if (overlayRoot == null) return;
         Set<String> activeKeys = new HashSet<>();
         Map<String, Integer> repeated = new HashMap<>();
+        List<Rect> occupied = new ArrayList<>();
         // BoundingBox OCR la toa do man hinh. Toa do trong FrameLayout
         // lai tinh tu goc cua window overlay, co the lech tren Samsung
         // landscape do inset/cutout. Chuyen dung he toa do moi lan ve.
@@ -783,7 +784,6 @@ public class GameTranslateService extends Service {
                     repeated.get(line.original) : 0;
             repeated.put(line.original, occurrence + 1);
             String key = line.original.length() + ":" + line.original + ":" + occurrence;
-            activeKeys.add(key);
 
             TextView label = renderedLabels.get(key);
             boolean newLabel = label == null;
@@ -800,8 +800,7 @@ public class GameTranslateService extends Service {
             if (!translated.contentEquals(label.getText())) label.setText(translated);
             float sourceSp = line.sourceLineHeight /
                     getResources().getDisplayMetrics().scaledDensity * 0.86f;
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP,
-                    Math.max(9f, Math.min(16f, sourceSp)));
+            float preferredSp = Math.max(9f, Math.min(16f, sourceSp));
 
             // Trung goc toa do voi dong chu tieng Anh goc.
             int x = Math.max(0, Math.min(contentWidth - 1,
@@ -809,9 +808,54 @@ public class GameTranslateService extends Service {
             int y = Math.max(0, Math.min(contentHeight - 1,
                     line.bounds.top - windowOrigin[1]));
             int availableWidth = Math.max(1, contentWidth - x - dp(2));
-            int wantedWidth = Math.max(dp(96),
-                    Math.round(line.bounds.width() * 1.25f) + dp(10));
-            label.setMaxWidth(Math.min(availableWidth, wantedWidth));
+            int wantedWidth = Math.max(dp(80),
+                    Math.round(line.bounds.width() * 1.15f) + dp(8));
+            // Khong de van ban mot la bai tran sang cot la bai ke ben.
+            for (RecognizedLine other : currentLines) {
+                if (other == line) continue;
+                int otherX = other.bounds.left - windowOrigin[0];
+                boolean similarRow = other.bounds.top <= line.bounds.bottom + dp(12) &&
+                        other.bounds.bottom >= line.bounds.top - dp(12);
+                if (similarRow && otherX > x + dp(24)) {
+                    wantedWidth = Math.min(wantedWidth, otherX - x - dp(6));
+                }
+            }
+            int maxWidth = Math.max(1, Math.min(availableWidth, wantedWidth));
+            label.setMaxWidth(maxWidth);
+
+            // Giữ neo tại chữ gốc; thử giảm cỡ font trước nếu nhãn va nhau.
+            // Chỉ chấp nhận phần giao nhau tối đa 3dp mỗi chiều.
+            boolean canShow = false;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                float sizeSp = attempt == 0 ? preferredSp :
+                        attempt == 1 ? Math.max(9f, preferredSp - 1.5f) : 9f;
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+                label.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(
+                                Math.max(1, contentHeight - y), View.MeasureSpec.AT_MOST));
+                Rect proposed = new Rect(x, y,
+                        x + label.getMeasuredWidth(), y + label.getMeasuredHeight());
+                boolean crowded = false;
+                for (Rect previous : occupied) {
+                    int overlapX = Math.min(previous.right, proposed.right) -
+                            Math.max(previous.left, proposed.left);
+                    int overlapY = Math.min(previous.bottom, proposed.bottom) -
+                            Math.max(previous.top, proposed.top);
+                    if (overlapX > dp(3) && overlapY > dp(3)) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (!crowded) {
+                    occupied.add(proposed);
+                    canShow = true;
+                    break;
+                }
+            }
+            // Neu khong du cho: bo nhan uu tien thap, khong che mat nhan khac.
+            if (!canShow) continue;
+            activeKeys.add(key);
 
             FrameLayout.LayoutParams childParams = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
