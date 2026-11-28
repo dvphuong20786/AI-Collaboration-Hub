@@ -23,8 +23,10 @@ final class FloatingOverlayView {
     private final WindowManager windowManager;
     private final View root;
     private final TextView captionText;
+    private final TextView toggleButton;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
+    private final Runnable onToggle;
     private final boolean captionMode;
     private final int padding;
     private final int preferredWidth;
@@ -38,9 +40,10 @@ final class FloatingOverlayView {
     private boolean dragged;
 
     FloatingOverlayView(Context context, WindowManager manager, boolean showCaption,
-                        Runnable refreshAction) {
+                        Runnable refreshAction, Runnable toggleAction) {
         windowManager = manager;
         onRefresh = refreshAction;
+        onToggle = toggleAction;
         captionMode = showCaption;
         padding = dp(context, 8);
         preferredWidth = dp(context, 300);
@@ -77,7 +80,10 @@ final class FloatingOverlayView {
             captionText.setPadding(dp(context, 3), 0, dp(context, 3), 0);
             container.addView(captionText);
             root = container;
+            toggleButton = null;
         } else {
+            LinearLayout controls = new LinearLayout(context);
+            controls.setOrientation(LinearLayout.VERTICAL);
             TextView refresh = new TextView(context);
             refresh.setText("⟳ Dịch");
             refresh.setTextColor(Color.WHITE);
@@ -86,8 +92,31 @@ final class FloatingOverlayView {
             refresh.setPadding(dp(context, 12), dp(context, 10),
                     dp(context, 12), dp(context, 10));
             refresh.setBackground(background);
+            refresh.setMinWidth(dp(context, 96));
             refresh.setOnTouchListener(this::handleTouch);
-            root = refresh;
+            controls.addView(refresh);
+
+            TextView toggle = new TextView(context);
+            toggle.setText("Ẩn chữ");
+            toggle.setTextColor(Color.WHITE);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setMinWidth(dp(context, 96));
+            toggle.setPadding(dp(context, 12), dp(context, 9),
+                    dp(context, 12), dp(context, 9));
+            GradientDrawable toggleBackground = new GradientDrawable();
+            toggleBackground.setColor(Color.argb(232, 44, 65, 86));
+            toggleBackground.setCornerRadius(dp(context, 10));
+            toggle.setBackground(toggleBackground);
+            toggle.setOnTouchListener(this::handleTouch);
+            LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            toggleParams.topMargin = dp(context, 4);
+            controls.addView(toggle, toggleParams);
+
+            toggleButton = toggle;
+            root = controls;
             captionText = null;
         }
 
@@ -109,6 +138,12 @@ final class FloatingOverlayView {
         if (attached) return;
         windowManager.addView(root, params);
         attached = true;
+    }
+
+    void updateTranslationVisibility(boolean visible) {
+        if (toggleButton != null) {
+            toggleButton.setText(visible ? "Ẩn chữ" : "Hiện chữ");
+        }
     }
 
     void updateCaption(String text) {
@@ -164,7 +199,13 @@ final class FloatingOverlayView {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-                if (!dragged && !captionMode && onRefresh != null) onRefresh.run();
+                if (!dragged && !captionMode) {
+                    if (view == toggleButton && onToggle != null) {
+                        onToggle.run();
+                    } else if (view != toggleButton && onRefresh != null) {
+                        onRefresh.run();
+                    }
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 return true;
