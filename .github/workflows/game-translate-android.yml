@@ -44,8 +44,14 @@ jobs:
           mkdir -p build/game-translation-tests
           javac -encoding UTF-8 -d build/game-translation-tests \
             app/src/main/java/com/dunggio/gametranslate/GameTranslationRules.java \
-            tests/com/dunggio/gametranslate/GameTranslationRulesTest.java
+            app/src/main/java/com/dunggio/gametranslate/TranslationQueuePolicy.java \
+            app/src/main/java/com/dunggio/gametranslate/OcrParagraphGrouper.java \
+            tests/com/dunggio/gametranslate/GameTranslationRulesTest.java \
+            tests/com/dunggio/gametranslate/TranslationQueuePolicyTest.java \
+            tests/com/dunggio/gametranslate/OcrParagraphGrouperTest.java
           java -cp build/game-translation-tests com.dunggio.gametranslate.GameTranslationRulesTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.TranslationQueuePolicyTest
+          java -cp build/game-translation-tests com.dunggio.gametranslate.OcrParagraphGrouperTest
         working-directory: apps/game-translate-android
 
       - name: Build APK

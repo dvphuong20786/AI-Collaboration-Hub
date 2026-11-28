@@ -1,6 +1,7 @@
 package com.dunggio.gametranslate;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -13,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
@@ -24,6 +26,8 @@ final class FloatingOverlayView {
     private final View root;
     private final TextView captionText;
     private final TextView toggleButton;
+    private final TextView settingsButton;
+    private final LinearLayout settingsPanel;
     private final WindowManager.LayoutParams params;
     private final Runnable onRefresh;
     private final Runnable onToggle;
@@ -81,42 +85,140 @@ final class FloatingOverlayView {
             container.addView(captionText);
             root = container;
             toggleButton = null;
+            settingsButton = null;
+            settingsPanel = null;
         } else {
+            SharedPreferences prefs = context.getSharedPreferences(
+                    GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
+            int transparency = Math.max(0, Math.min(85,
+                    prefs.getInt(GameTranslateService.PREF_CONTROL_TRANSPARENCY, 40)));
+            int currentSize = Math.max(70, Math.min(110,
+                    prefs.getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
+
+            LinearLayout manualRoot = new LinearLayout(context);
+            manualRoot.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout toolbar = new LinearLayout(context);
+            toolbar.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout controls = new LinearLayout(context);
             controls.setOrientation(LinearLayout.VERTICAL);
+
             TextView refresh = new TextView(context);
             refresh.setText("⟳ Dịch");
+            refresh.setContentDescription("Dịch lại màn hình game");
             refresh.setTextColor(Color.WHITE);
-            refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             refresh.setGravity(Gravity.CENTER);
-            refresh.setPadding(dp(context, 12), dp(context, 10),
-                    dp(context, 12), dp(context, 10));
+            refresh.setPadding(dp(context, 6), dp(context, 4),
+                    dp(context, 6), dp(context, 4));
             refresh.setBackground(background);
-            refresh.setMinWidth(dp(context, 96));
+            refresh.setMinWidth(dp(context, 54));
             refresh.setOnTouchListener(this::handleTouch);
             controls.addView(refresh);
 
             TextView toggle = new TextView(context);
             toggle.setText("Ẩn");
+            toggle.setContentDescription("Ẩn hoặc hiện chữ đã dịch");
             toggle.setTextColor(Color.WHITE);
-            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             toggle.setGravity(Gravity.CENTER);
-            toggle.setMinWidth(dp(context, 96));
-            toggle.setPadding(dp(context, 12), dp(context, 9),
-                    dp(context, 12), dp(context, 9));
+            toggle.setMinWidth(dp(context, 54));
+            toggle.setPadding(dp(context, 6), dp(context, 4),
+                    dp(context, 6), dp(context, 4));
             GradientDrawable toggleBackground = new GradientDrawable();
-            toggleBackground.setColor(Color.argb(232, 44, 65, 86));
             toggleBackground.setCornerRadius(dp(context, 10));
             toggle.setBackground(toggleBackground);
             toggle.setOnTouchListener(this::handleTouch);
             LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            toggleParams.topMargin = dp(context, 4);
+            toggleParams.topMargin = dp(context, 2);
             controls.addView(toggle, toggleParams);
+            toolbar.addView(controls);
+
+            TextView settings = new TextView(context);
+            settings.setText("⚙");
+            settings.setContentDescription("Mở hoặc đóng cài đặt trực tiếp trên game");
+            settings.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            settings.setTextColor(Color.WHITE);
+            settings.setGravity(Gravity.CENTER);
+            settings.setMinWidth(dp(context, 27));
+            settings.setPadding(dp(context, 4), dp(context, 3),
+                    dp(context, 4), dp(context, 3));
+            GradientDrawable gearBackground = new GradientDrawable();
+            gearBackground.setColor(Color.argb(190, 25, 40, 61));
+            gearBackground.setCornerRadius(dp(context, 8));
+            settings.setBackground(gearBackground);
+            settings.setOnTouchListener(this::handleTouch);
+            LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            gearParams.leftMargin = dp(context, 3);
+            toolbar.addView(settings, gearParams);
+            manualRoot.addView(toolbar);
+
+            LinearLayout options = new LinearLayout(context);
+            options.setOrientation(LinearLayout.VERTICAL);
+            options.setPadding(dp(context, 10), dp(context, 8),
+                    dp(context, 10), dp(context, 8));
+            options.setMinimumWidth(dp(context, 198));
+            GradientDrawable optionsBackground = new GradientDrawable();
+            optionsBackground.setColor(Color.argb(240, 19, 31, 49));
+            optionsBackground.setCornerRadius(dp(context, 8));
+            options.setBackground(optionsBackground);
+            options.setVisibility(View.GONE);
+            LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            optionsParams.topMargin = dp(context, 4);
+            manualRoot.addView(options, optionsParams);
+
+            TextView opacityLabel = new TextView(context);
+            opacityLabel.setTextColor(Color.WHITE);
+            opacityLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            opacityLabel.setText("Nền nút trong suốt: " + transparency + "%");
+            options.addView(opacityLabel);
+            SeekBar opacityBar = new SeekBar(context);
+            opacityBar.setMin(0);
+            opacityBar.setMax(85);
+            opacityBar.setProgress(transparency);
+            options.addView(opacityBar);
+
+            TextView sizeLabel = new TextView(context);
+            sizeLabel.setTextColor(Color.WHITE);
+            sizeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            sizeLabel.setText("Cỡ chữ dịch: " + currentSize + "%");
+            options.addView(sizeLabel);
+            SeekBar sizeBar = new SeekBar(context);
+            sizeBar.setMin(70);
+            sizeBar.setMax(110);
+            sizeBar.setProgress(currentSize);
+            options.addView(sizeBar);
+
+            // Chi doi do trong suot NEN, chu va nut bam van sac net.
+            int opacity = Math.round(255f * (100 - transparency) / 100f);
+            background.setColor(Color.argb(opacity, 22, 34, 54));
+            toggleBackground.setColor(Color.argb(opacity, 44, 65, 86));
+            opacityBar.setOnSeekBarChangeListener(seekListener(progress -> {
+                int adjusted = Math.max(0, Math.min(85, progress));
+                int alpha = Math.round(255f * (100 - adjusted) / 100f);
+                background.setColor(Color.argb(alpha, 22, 34, 54));
+                toggleBackground.setColor(Color.argb(alpha, 44, 65, 86));
+                opacityLabel.setText("Nền nút trong suốt: " + adjusted + "%");
+                prefs.edit().putInt(
+                        GameTranslateService.PREF_CONTROL_TRANSPARENCY, adjusted).apply();
+            }));
+            sizeBar.setOnSeekBarChangeListener(seekListener(progress -> {
+                int adjusted = Math.max(70, Math.min(110,
+                        Math.round(progress / 5f) * 5));
+                sizeLabel.setText("Cỡ chữ dịch: " + adjusted + "%");
+                prefs.edit().putInt(
+                        GameTranslateService.PREF_TEXT_SIZE_PERCENT, adjusted).apply();
+            }));
 
             toggleButton = toggle;
-            root = controls;
+            settingsButton = settings;
+            settingsPanel = options;
+            root = manualRoot;
             captionText = null;
         }
 
@@ -129,7 +231,7 @@ final class FloatingOverlayView {
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = dp(context, 12);
+        params.x = dp(context, 7);
         params.y = dp(context, 72);
         params.alpha = 1.0f;
     }
@@ -138,6 +240,34 @@ final class FloatingOverlayView {
         if (attached) return;
         windowManager.addView(root, params);
         attached = true;
+        root.post(this::ensureInDisplay);
+    }
+
+    private interface SliderChange {
+        void changed(int progress);
+    }
+
+    private static SeekBar.OnSeekBarChangeListener seekListener(SliderChange callback) {
+        return new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) callback.changed(progress);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {}
+        };
+    }
+
+    private void toggleSettings() {
+        if (settingsPanel == null || settingsButton == null) return;
+        boolean opening = settingsPanel.getVisibility() != View.VISIBLE;
+        settingsPanel.setVisibility(opening ? View.VISIBLE : View.GONE);
+        settingsButton.setText(opening ? "×" : "⚙");
+        root.post(this::ensureInDisplay);
     }
 
     void updateTranslationVisibility(boolean visible) {
@@ -150,6 +280,7 @@ final class FloatingOverlayView {
         if (captionText != null) {
             captionText.setTextSize(TypedValue.COMPLEX_UNIT_SP,
                     Math.max(10f, Math.min(18f, 14f * scale)));
+            if (attached) root.post(this::ensureInDisplay);
         }
     }
 
@@ -173,8 +304,10 @@ final class FloatingOverlayView {
         if (captionMode) {
             params.width = Math.min(preferredWidth, Math.max(1, displayWidth - padding * 3));
         }
-        if (attached) windowManager.updateViewLayout(root, params);
-        ensureInDisplay();
+        if (attached) {
+            windowManager.updateViewLayout(root, params);
+            root.post(this::ensureInDisplay);
+        }
     }
 
     void remove() {
@@ -207,10 +340,25 @@ final class FloatingOverlayView {
                 return true;
             case MotionEvent.ACTION_UP:
                 if (!dragged && !captionMode) {
-                    if (view == toggleButton && onToggle != null) {
+                    if (view == settingsButton) {
+                        toggleSettings();
+                    } else if (view == toggleButton && onToggle != null) {
+                        if (settingsPanel != null &&
+                                settingsPanel.getVisibility() == View.VISIBLE) {
+                            toggleSettings();
+                        }
                         onToggle.run();
-                    } else if (view != toggleButton && onRefresh != null) {
-                        onRefresh.run();
+                    } else if (onRefresh != null) {
+                        if (settingsPanel != null &&
+                                settingsPanel.getVisibility() == View.VISIBLE) {
+                            toggleSettings();
+                            // Cho panel thu gon layout xong truoc khi bat OCR.
+                            root.post(() -> {
+                                if (attached) onRefresh.run();
+                            });
+                        } else {
+                            onRefresh.run();
+                        }
                     }
                 }
                 return true;

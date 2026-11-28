@@ -1,0 +1,71 @@
+package com.dunggio.gametranslate;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public class OcrParagraphGrouperTest {
+    private static int checks;
+
+    private static void check(boolean yes, String message) {
+        if (!yes) throw new AssertionError(message);
+        checks++;
+    }
+
+    public static void main(String[] args) {
+        // Story text in the user's Samsung A04s landscape screenshot.
+        List<OcrParagraphGrouper.Line> story = Arrays.asList(
+                new OcrParagraphGrouper.Line("Albert could feel his body changing - He",855,153,1161,172),
+                new OcrParagraphGrouper.Line("could feel that excruciating fire burning",855,174,1151,192),
+                new OcrParagraphGrouper.Line("inside.",855,194,903,210),
+                new OcrParagraphGrouper.Line("He knew that the Nightmare is not fully",855,213,1151,232),
+                new OcrParagraphGrouper.Line("removed from his body, only restrained.",855,235,1149,251),
+                new OcrParagraphGrouper.Line("He used to focus on how to treat the",855,273,1120,292));
+        List<OcrParagraphGrouper.Line> joined =
+                OcrParagraphGrouper.group(story, 40, 12);
+        check(joined.size() == 2, "Paragraph gap must split a new paragraph");
+        check(joined.get(0).lineCount == 5,
+                "Five consecutive story lines should be translated as a paragraph");
+        check(joined.get(0).text.contains("He knew that the Nightmare"),
+                "Mixed uppercase/lowercase sentence starts should join");
+        check(joined.get(0).left == 855 && joined.get(0).top == 153,
+                "Paragraph anchor must remain at original source position");
+
+        List<OcrParagraphGrouper.Line> cards = Arrays.asList(
+                new OcrParagraphGrouper.Line("Sharp Will",770,277,860,295),
+                new OcrParagraphGrouper.Line("Deal 6 damage 2",766,314,875,331),
+                new OcrParagraphGrouper.Line("times. Draw 2 cards",747,333,886,351),
+                new OcrParagraphGrouper.Line("Jumping Shot",975,278,1086,295),
+                new OcrParagraphGrouper.Line("Deal 10 damage. Add",970,315,1107,331),
+                new OcrParagraphGrouper.Line("2 Stab to your hand",969,333,1111,350));
+        List<OcrParagraphGrouper.Line> joinedCards =
+                OcrParagraphGrouper.group(cards, 45, 12);
+        check(joinedCards.size() == 4, "Two titles and two card descriptions");
+        check(joinedCards.stream().anyMatch(x ->
+                x.text.equals("Deal 6 damage 2 times. Draw 2 cards")),
+                "Merge wrapped damage/draw card effect");
+        check(joinedCards.stream().anyMatch(x ->
+                x.text.equals("Deal 10 damage. Add 2 Stab to your hand")),
+                "Merge wrapped stab card effect");
+
+        List<OcrParagraphGrouper.Line> badges = Arrays.asList(
+                new OcrParagraphGrouper.Line("Secret",955,77,1030,95),
+                new OcrParagraphGrouper.Line("Attack",1000,107,1067,123),
+                new OcrParagraphGrouper.Line("Exclusive",728,78,815,97));
+        check(OcrParagraphGrouper.group(badges, 80, 12).size() == 3,
+                "Separate short UI headings and badges");
+
+        // Left and right columns may have equal vertical coordinates.
+        List<OcrParagraphGrouper.Line> columns = new ArrayList<>();
+        columns.add(new OcrParagraphGrouper.Line("Left paragraph starts here",100,100,280,120));
+        columns.add(new OcrParagraphGrouper.Line("Right paragraph starts here",450,100,650,120));
+        columns.add(new OcrParagraphGrouper.Line("left continuation",100,122,230,140));
+        columns.add(new OcrParagraphGrouper.Line("right continuation",450,123,620,140));
+        List<OcrParagraphGrouper.Line> groupedCols =
+                OcrParagraphGrouper.group(columns, 45, 12);
+        check(groupedCols.size() == 2, "Never merge two OCR columns");
+        check(groupedCols.get(0).lineCount == 2 && groupedCols.get(1).lineCount == 2,
+                "Both columns should retain their own lines");
+        System.out.println("Passed " + checks + " OCR paragraph assertions.");
+    }
+}
