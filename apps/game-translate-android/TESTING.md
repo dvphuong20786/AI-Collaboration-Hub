@@ -20,7 +20,9 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Cài APK debug, mở app, cấp quyền Xuất hiện trên cùng.
 - [ ] Bấm Bắt đầu, đồng ý chụp toàn màn hình; Android 14+ chỉ chọn màn hình
   mặc định nếu One UI hỗ trợ tùy chọn API.
-- [ ] Vào game, nhìn thấy tiếng Việt xuất hiện đúng vùng tiếng Anh.
+- [ ] Chế độ **Phụ đề nổi** được chọn mặc định khi cài mới. Vào game, thấy bản dịch trong khung nhỏ; kéo tiêu đề để tránh che chữ gốc.
+- [ ] Chế độ **Đúng vị trí**: bản dịch đè ngay góc trên-trái của chữ tiếng Anh, không tự đẩy nhãn để tránh chồng lấn, có nút nổi **⟳ Dịch**; chạm nút hoặc **Làm mới** trong thông báo mới quét lại.
+- [ ] Đổi chế độ trong app rồi **Dừng → Bắt đầu**: service dùng đúng chế độ đã chọn; cài lại bản cập nhật không làm mất lựa chọn.
 - [ ] Thử chạm/liên tục kéo, vuốt và bấm nút game **ngay dưới chữ dịch**:
   không bị lớp phủ chặn.
 - [ ] Xoay ngang/dọc nhiều lần; OCR không bị lệch vùng chữ, không crash.
@@ -35,7 +37,12 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Với game nhiều chữ tiếng Anh, đo thời gian từ khi đổi hội thoại đến lúc
   xuất hiện bản dịch; thử ít nhất 20 lượt liên tiếp.
 - [ ] Để game chạy 10–15 phút: theo dõi CPU, RAM, pin, nhiệt độ, FPS.
-- [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy khi quét (khoảng 50 ms, không cam kết hết nháy).
+- [ ] **Phụ đề nổi 5 phút trên A04s:** lớp phủ không biến mất mỗi 1,8 giây (không gọi `View.INVISIBLE`), OCR không tự nhận/dịch lại chữ trong khung phụ đề.
+- [ ] Kéo khung phụ đề từ góc này sang góc khác khi game đang chạy; OCR bỏ vùng mới, không dịch lại chính chữ Việt trong khung. Thử xoay ngang/dọc và kéo sát cạnh màn hình.
+- [ ] Chạm các nút game ngoài khung phụ đề vẫn được; chạm bên trong khung để kéo không vô tình điều khiển game.
+- [ ] Khi khung dịch che chữ tiếng Anh, thử kéo khung đi: OCR nhận lại được chữ ở vùng vừa được giải phóng.
+- [ ] **Đúng vị trí:** để yên 15 giây sau lần quét không có đợt nhấp nháy tự động; bấm **⟳ Dịch** 3 lần nhanh không crash và tiếp tục làm mới sau khi lần trước kết thúc.
+- [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn ở chế độ đúng vị trí không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy chỉ lúc làm mới (khoảng 50 ms).
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
 - [ ] Kiểm tra nhiều nhãn dịch và khi dịch từng dòng trả kết quả khác thời điểm: nhãn đã có không bị xóa rồi tạo lại.
 - [ ] Nhãn dịch không nhấp nháy quá mức và không nhân đôi khi game đứng yên.
