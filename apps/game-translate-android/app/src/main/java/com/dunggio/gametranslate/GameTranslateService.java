@@ -144,6 +144,7 @@ public class GameTranslateService extends Service {
     private SharedPreferences translationPreferences;
     private SharedPreferences.OnSharedPreferenceChangeListener textScaleListener;
     private boolean manualRefreshQueued;
+    private boolean revealAfterManualRefresh;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
@@ -401,7 +402,8 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(lichThuLaiDich);
         translationRetryAt.clear();
         soLanDaThuDich.clear();
-        // Dịch và Ẩn/Hiện độc lập: quét lại không tự bật chữ đang được ẩn.
+        // Dang an: van chup anh sach truoc, chi hien ban dich sau OCR moi.
+        if (!labelsVisible) revealAfterManualRefresh = true;
         if (scanInProgress) {
             manualRefreshQueued = true;
             return;
@@ -412,6 +414,8 @@ public class GameTranslateService extends Service {
 
     private void toggleLabelsVisibility() {
         if (!running || isCaptionMode()) return;
+        // Lua chon truc tiep cua nguoi dung uu tien hon y dinh tu hien sau quet.
+        revealAfterManualRefresh = false;
         setLabelsVisible(!labelsVisible);
     }
 
@@ -451,6 +455,7 @@ public class GameTranslateService extends Service {
             frameId++;
             scanInProgress = false;
             manualRefreshQueued = false;
+            revealAfterManualRefresh = false;
             if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
             pendingCapture = null;
             overlayWidth = metrics.widthPixels;
@@ -775,6 +780,13 @@ public class GameTranslateService extends Service {
             if (reliable != null) translationCache.put(line.original, reliable);
         }
         refreshOverlay();
+
+        // Khi bam Dich luc dang An, khong hien nhan cu truoc capture.
+        // OCR da cap nhat vi tri moi xong thi bat nhan va doi nut thanh An.
+        if (revealAfterManualRefresh && !manualRefreshQueued) {
+            revealAfterManualRefresh = false;
+            setLabelsVisible(true);
+        }
 
         requestPendingTranslations();
     }
@@ -1104,6 +1116,9 @@ public class GameTranslateService extends Service {
             if (manualRefreshQueued) {
                 manualRefreshQueued = false;
                 handler.post(scanRunnable);
+            } else {
+                // Quet loi/rong khong duoc tu bat chu cu o lan quet khac.
+                revealAfterManualRefresh = false;
             }
             return;
         }
