@@ -32,7 +32,7 @@ final class FloatingOverlayView {
     private final TextView captionText;
     private final TextView toggleButton;
     private final TextView settingsButton;
-    private final LinearLayout settingsPanel;
+    private final ScrollView settingsPanel;
     private final TextView noiDungDocDayDu;
     private final TextView providerButton;
     private final RadioGroup quickProviderOptions;
@@ -185,12 +185,18 @@ final class FloatingOverlayView {
             optionsBackground.setColor(Color.argb(240, 19, 31, 49));
             optionsBackground.setCornerRadius(dp(context, 8));
             options.setBackground(optionsBackground);
-            options.setVisibility(View.GONE);
+            // Nội dung cài đặt có thể dài hơn chiều cao màn hình ngang.
+            // Cho cuộn trong cửa sổ giới hạn chiều cao, giữ nguyên 3 nút phía trên.
+            ScrollView optionsScroll = new ScrollView(context);
+            optionsScroll.setFillViewport(false);
+            optionsScroll.setVerticalScrollBarEnabled(true);
+            optionsScroll.setVisibility(View.GONE);
+            optionsScroll.addView(options);
             LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
+                    settingsHeight(context, displayHeight));
             optionsParams.topMargin = dp(context, 4);
-            manualRoot.addView(options, optionsParams);
+            manualRoot.addView(optionsScroll, optionsParams);
 
             TextView opacityLabel = new TextView(context);
             opacityLabel.setTextColor(Color.WHITE);
@@ -337,7 +343,7 @@ final class FloatingOverlayView {
 
             toggleButton = toggle;
             settingsButton = settings;
-            settingsPanel = options;
+            settingsPanel = optionsScroll;
             noiDungDocDayDu = noiDung;
             providerButton = source;
             quickProviderOptions = choices;
@@ -492,6 +498,13 @@ final class FloatingOverlayView {
     void resizeDisplay(int width, int height) {
         displayWidth = Math.max(1, width);
         displayHeight = Math.max(1, height);
+        if (settingsPanel != null) {
+            android.view.ViewGroup.LayoutParams layout = settingsPanel.getLayoutParams();
+            if (layout != null) {
+                layout.height = settingsHeight(settingsPanel.getContext(), displayHeight);
+                settingsPanel.setLayoutParams(layout);
+            }
+        }
         if (captionMode) {
             params.width = Math.min(preferredWidth, Math.max(1, displayWidth - padding * 3));
         }
@@ -590,5 +603,11 @@ final class FloatingOverlayView {
 
     private static int dp(Context context, float value) {
         return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private static int settingsHeight(Context context, int heightPx) {
+        // Trừ không gian cho 3 nút nổi và mép status/navigation khi nằm ngang.
+        return Math.max(dp(context, 90),
+                Math.min(dp(context, 300), heightPx - dp(context, 155)));
     }
 }

@@ -48,19 +48,17 @@ public class MainActivity extends Activity {
     private RadioGroup modelOptions;
     private int flashModelButtonId;
     private int liteModelButtonId;
+    private boolean pendingOnlineSelection;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Mot lan khi nang cap ban cu: chuyen ve che do thu cong theo yeu cau
-        // moi. Lua chon do nguoi dung doi sau do van duoc ghi nho.
+        // Bản hiện tại chỉ hỗ trợ bấm Dịch thủ công đúng vị trí.
+        // Ghi đè tùy chọn phụ đề cũ khi nâng cấp từ bản trước.
         SharedPreferences prefs = getSharedPreferences(
                 GameTranslateService.PREFS_NAME, MODE_PRIVATE);
-        if (!prefs.getBoolean("manual_default_v3_applied", false)) {
-            prefs.edit().putString(GameTranslateService.PREF_MODE,
-                    GameTranslateService.MODE_MANUAL)
-                    .putBoolean("manual_default_v3_applied", true).apply();
-        }
+        prefs.edit().putString(GameTranslateService.PREF_MODE,
+                GameTranslateService.MODE_MANUAL).apply();
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(35), dp(22), dp(22));
@@ -88,7 +86,6 @@ public class MainActivity extends Activity {
                 "• Không cần root và không sửa game.\n" +
                 "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
-                "• Chế độ Phụ đề nổi không nháy, kéo tiêu đề để di chuyển.\n" +
                 "• Đúng vị trí: nhấn ⟳ Dịch; Ẩn / Hiện để chơi tiếp; ⚙ để chỉnh ngay trên game.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
                 "Tác giả: phuongdv · Liên hệ: 0855550200");
@@ -96,29 +93,6 @@ public class MainActivity extends Activity {
         description.setTextColor(Color.rgb(58, 68, 78));
         description.setPadding(0, dp(18), 0, dp(24));
         content.addView(description);
-
-        TextView modeTitle = new TextView(this);
-        modeTitle.setText("CHỌN CÁCH HIỂN THỊ BẢN DỊCH");
-        modeTitle.setTextColor(Color.rgb(20, 34, 52));
-        modeTitle.setTextSize(15);
-        modeTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(modeTitle);
-
-        RadioGroup modeGroup = new RadioGroup(this);
-        modeGroup.setOrientation(RadioGroup.VERTICAL);
-        RadioButton captionOption = new RadioButton(this);
-        captionOption.setId(View.generateViewId());
-        captionOption.setText("Phụ đề nổi — tự dịch liên tục, không nháy");
-        RadioButton manualOption = new RadioButton(this);
-        manualOption.setId(View.generateViewId());
-        manualOption.setText("Đúng vị trí — bấm ⟳ Dịch để làm mới (mặc định)");
-        modeGroup.addView(manualOption);
-        modeGroup.addView(captionOption);
-        String selectedMode = prefs.getString(GameTranslateService.PREF_MODE,
-                GameTranslateService.MODE_MANUAL);
-        modeGroup.check(GameTranslateService.MODE_CAPTION.equals(selectedMode)
-                ? captionOption.getId() : manualOption.getId());
-        content.addView(modeGroup);
 
         TextView providerTitle = new TextView(this);
         providerTitle.setText("PHƯƠNG THỨC DỊCH");
@@ -207,16 +181,7 @@ public class MainActivity extends Activity {
 
         Button importKeys = new Button(this);
         importKeys.setText("Nhập danh sách project từ file gemini-key");
-        importKeys.setOnClickListener(v -> {
-            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            picker.addCategory(Intent.CATEGORY_OPENABLE);
-            picker.setType("*/*");
-            try {
-                startActivityForResult(picker, REQUEST_IMPORT_GEMINI_KEYS);
-            } catch (RuntimeException error) {
-                status.setText("Không mở được trình chọn file: " + error.getMessage());
-            }
-        });
+        importKeys.setOnClickListener(v -> openGeminiKeyPicker());
         geminiConfig.addView(importKeys);
         geminiProjectList = new LinearLayout(this);
         geminiProjectList.setOrientation(LinearLayout.VERTICAL);
@@ -235,7 +200,11 @@ public class MainActivity extends Activity {
                 GeminiKeyStore.luu(this, keyInput.getText().toString());
                 keyInput.setText("");
                 updateGeminiKeyStatus();
-                status.setText("Đã lưu khóa Gemini mã hóa. Chọn Online để dùng khi bấm Dịch.");
+                if (pendingOnlineSelection) {
+                    pendingOnlineSelection = false;
+                    providerGroup.check(onlineOption.getId());
+                }
+                status.setText("Đã lưu khóa Gemini mã hóa. Online chỉ gửi khi bấm Dịch.");
             } catch (GeneralSecurityException error) {
                 status.setText("Không lưu được khóa Gemini: " + error.getMessage());
             }
@@ -245,6 +214,7 @@ public class MainActivity extends Activity {
         Button deleteKey = new Button(this);
         deleteKey.setText("Xóa tất cả khóa Gemini / trở về Offline");
         deleteKey.setOnClickListener(v -> {
+            pendingOnlineSelection = false;
             GeminiKeyStore.xoa(this);
             keyInput.setText("");
             providerGroup.check(offlineOption.getId());
@@ -345,19 +315,14 @@ public class MainActivity extends Activity {
         status.setTextColor(Color.rgb(91, 107, 124));
         status.setPadding(0, dp(18), 0, 0);
         content.addView(status);
-        modeGroup.setOnCheckedChangeListener((group, selectedId) -> {
-            String mode = selectedId == manualOption.getId()
-                    ? GameTranslateService.MODE_MANUAL : GameTranslateService.MODE_CAPTION;
-            getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
-                    .edit().putString(GameTranslateService.PREF_MODE, mode).apply();
-            status.setText("Đã chọn chế độ mới. Nếu đang dịch, hãy Dừng rồi Bắt đầu lại.");
-        });
         providerGroup.setOnCheckedChangeListener((group, selectedId) -> {
             boolean online = selectedId == onlineOption.getId();
             if (online && !hasGeminiKey()) {
+                pendingOnlineSelection = true;
                 geminiConfig.setVisibility(View.VISIBLE);
                 group.check(offlineOption.getId());
-                status.setText("Hãy lưu khóa Gemini trước khi chọn dịch Online.");
+                status.setText("Để bật Gemini, hãy chọn file gemini-key trên điện thoại.");
+                openGeminiKeyPicker();
                 return;
             }
             prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
@@ -529,11 +494,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openGeminiKeyPicker() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        try {
+            startActivityForResult(picker, REQUEST_IMPORT_GEMINI_KEYS);
+        } catch (RuntimeException error) {
+            pendingOnlineSelection = false;
+            status.setText("Không mở được trình chọn file: " + error.getMessage());
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_IMPORT_GEMINI_KEYS) {
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                pendingOnlineSelection = false;
+                return;
+            }
             try (InputStream stream = getContentResolver().openInputStream(data.getData())) {
                 if (stream == null) throw new IOException("Không đọc được file");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -548,10 +528,16 @@ public class MainActivity extends Activity {
                 String text = new String(output.toByteArray(), StandardCharsets.UTF_8);
                 int count = GeminiKeyStore.nhapDanhSach(this, text);
                 updateGeminiKeyStatus();
+                if (pendingOnlineSelection) {
+                    pendingOnlineSelection = false;
+                    providerOptions.check(onlineButtonId);
+                }
                 status.setText("Đã nhập và mã hóa " + count + " project. " +
+                        "Đã chọn Gemini nếu bạn vừa yêu cầu bật Online. " +
                         "Không lưu file khóa vào APK/GitHub. " +
                         "Nên xóa bản plaintext khi không cần nữa.");
             } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
+                pendingOnlineSelection = false;
                 status.setText("Không nhập được gemini-key: " + error.getMessage());
             }
             return;
@@ -566,9 +552,7 @@ public class MainActivity extends Activity {
         service.putExtra(GameTranslateService.EXTRA_RESULT_CODE, resultCode);
         service.putExtra(GameTranslateService.EXTRA_RESULT_DATA, data);
         service.putExtra(GameTranslateService.EXTRA_MODE,
-                getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
-                        .getString(GameTranslateService.PREF_MODE,
-                                GameTranslateService.MODE_MANUAL));
+                GameTranslateService.MODE_MANUAL);
         try {
             getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                     .edit().remove(GameTranslateService.PREF_LAST_ERROR).apply();
