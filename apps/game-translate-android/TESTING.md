@@ -46,6 +46,8 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Thanh **Cỡ chữ dịch** mặc định 90%; kéo tới 70%, 110% và trở về 90% khi overlay đang hiển thị: kích thước nhãn đổi ngay, không bắt buộc Dừng/Bắt đầu lại; cài đặt được nhớ giữa các lần mở app.
 - [ ] Kiểm tra phụ đề nổi cũng thay đổi cỡ chữ theo thanh chỉnh, và nhãn vẫn không chồng che nhau quá nhiều khi tăng cỡ.
 - [ ] Giữ trạng thái ẩn trong lúc OCR đang chạy và khi dịch trả kết quả trễ; nhãn không tự bật lại. Bấm **⟳ Dịch** khi đang ẩn: hiện nhãn và quét lại.
+- [ ] Biểu tượng **⚙** nhỏ nằm cạnh hai nút; bấm để mở cài đặt trên game, bấm lại để đóng; kéo cả cụm vẫn hoạt động. Thanh **Nền nút trong suốt 0–85%** chỉ thay đổi nền hai nút, không làm mờ chữ của nút. Kiểm tra mặc định 40%, lưu lại sau khi Dừng/Bắt đầu, xoay màn hình không mất trạng thái.
+- [ ] Thanh cỡ chữ trong ⚙ đồng bộ với thanh ở MainActivity: đổi lúc đang dịch thì overlay cập nhật ngay; quay về app hiển thị đúng mức đã chọn. Bấm Ẩn hoặc Dịch khi bảng cài đặt mở thì bảng tự thu gọn.
 - [ ] **Hai nút nhỏ gọn**: `⟳ Dịch` nằm trên `Ẩn/Hiện` với font 12sp, đệm 6dp ngang/4dp dọc, không che chữ `Default` hay nội dung game khi để gần góc trái; kéo cụm hai nút sang nơi khác, chạm riêng từng nút không nhầm thao tác, xoay ngang/dọc không mất nút.
 - [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn ở chế độ đúng vị trí không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy chỉ lúc làm mới (khoảng 50 ms).
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
