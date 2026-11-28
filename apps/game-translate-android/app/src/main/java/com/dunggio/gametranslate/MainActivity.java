@@ -21,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -57,7 +58,7 @@ public class MainActivity extends Activity {
                 "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
                 "• Chế độ Phụ đề nổi không nháy, kéo tiêu đề để di chuyển.\n" +
-                "• Chế độ Đúng vị trí: nhấn ⟳ Dịch để quét; nút Ẩn chữ / Hiện chữ để chơi tiếp.\n" +
+                "• Chế độ Đúng vị trí: nhấn ⟳ Dịch để quét; nút Ẩn / Hiện để chơi tiếp.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
                 "Tác giả: phuongdv · Liên hệ: 0855550200");
         description.setTextSize(16);
@@ -87,6 +88,45 @@ public class MainActivity extends Activity {
         modeGroup.check(GameTranslateService.MODE_CAPTION.equals(selectedMode)
                 ? captionOption.getId() : manualOption.getId());
         content.addView(modeGroup);
+
+        int savedPercent = Math.max(70, Math.min(110,
+                prefs.getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
+        TextView textSizeLabel = new TextView(this);
+        textSizeLabel.setText("CỠ CHỮ DỊCH: " + savedPercent + "%");
+        textSizeLabel.setTextSize(14);
+        textSizeLabel.setTextColor(Color.rgb(20, 34, 52));
+        textSizeLabel.setPadding(0, dp(16), 0, 0);
+        content.addView(textSizeLabel);
+        SeekBar textSizeBar = new SeekBar(this);
+        textSizeBar.setMin(70);
+        textSizeBar.setMax(110);
+        textSizeBar.setProgress(savedPercent);
+        textSizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int rounded = Math.max(70, Math.min(110,
+                        Math.round(progress / 5f) * 5));
+                textSizeLabel.setText("CỠ CHỮ DỊCH: " + rounded + "%");
+                if (fromUser) {
+                    prefs.edit().putInt(
+                            GameTranslateService.PREF_TEXT_SIZE_PERCENT, rounded).apply();
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                bar.setProgress(Math.round(bar.getProgress() / 5f) * 5);
+            }
+        });
+        content.addView(textSizeBar);
+        TextView textSizeHint = new TextView(this);
+        textSizeHint.setText("70% nhỏ · 90% mặc định · 110% lớn. Áp dụng ngay khi đổi.");
+        textSizeHint.setTextSize(12);
+        textSizeHint.setTextColor(Color.rgb(91, 107, 124));
+        content.addView(textSizeHint);
 
         Button start = new Button(this);
         start.setText("Bắt đầu dịch Anh → Việt");
