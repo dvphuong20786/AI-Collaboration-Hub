@@ -12,7 +12,7 @@ import java.time.ZoneOffset;
 
 // Thống kê do ứng dụng này ghi nhận, KHÔNG phải quota tổng của Google project.
 final class GeminiUsageStats {
-    private static final String PREFIX = "gemini_local_usage_";
+    static final String PREFIX = "gemini_local_usage_";
     private GeminiUsageStats() {}
 
     private static String dateUtc() {

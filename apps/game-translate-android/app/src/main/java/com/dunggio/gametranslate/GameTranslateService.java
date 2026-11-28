@@ -234,11 +234,10 @@ public class GameTranslateService extends Service {
         translationPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         translationTextScale = readTextScale(translationPreferences);
         settingsListener = (prefs, key) -> {
-            if (PREF_GEMINI_STATUS.equals(key)) {
+            if (PREF_GEMINI_STATUS.equals(key) ||
+                    (key != null && key.startsWith(GeminiUsageStats.PREFIX))) {
                 handler.post(() -> {
-                    if (floatingView != null) floatingView.capNhatTrangThaiGemini(
-                            translationPreferences.getString(PREF_GEMINI_STATUS,
-                                    "Chưa dùng Gemini Online"));
+                    if (floatingView != null) floatingView.capNhatDanhSachDuAn();
                 });
                 return;
             }
@@ -1317,26 +1316,6 @@ public class GameTranslateService extends Service {
                 iterator.remove();
             }
         }
-        capNhatNoiDungDayDu();
-    }
-
-    private void capNhatNoiDungDayDu() {
-        if (floatingView == null || isCaptionMode()) return;
-        List<RecognizedLine> cacDoanTheoViTri = new ArrayList<>(currentLines);
-        cacDoanTheoViTri.sort((a, b) -> {
-            int order = Integer.compare(a.bounds.top, b.bounds.top);
-            return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
-        });
-        StringBuilder noiDungDayDu = new StringBuilder();
-        for (RecognizedLine line : cacDoanTheoViTri) {
-            String translated = translationCache.get(line.original);
-            if (translated == null || translated.trim().isEmpty() ||
-                    translated.equalsIgnoreCase(line.original)) continue;
-            if (noiDungDayDu.length() > 0) noiDungDayDu.append("\n\n");
-            noiDungDayDu.append("• ").append(translated.trim());
-        }
-        floatingView.capNhatBanDichDayDu(noiDungDayDu.length() == 0
-                ? "Chưa có bản dịch. Hãy bấm ⟳ Dịch." : noiDungDayDu.toString());
     }
 
     private void refreshCaption() {
