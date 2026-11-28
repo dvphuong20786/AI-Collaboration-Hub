@@ -44,6 +44,8 @@ final class FloatingOverlayView {
     private int downX;
     private int downY;
     private boolean dragged;
+    private int settingsAnchorX;
+    private int settingsAnchorY;
 
     FloatingOverlayView(Context context, WindowManager manager, boolean showCaption,
                         Runnable refreshAction, Runnable toggleAction) {
@@ -298,15 +300,29 @@ final class FloatingOverlayView {
     private void toggleSettings() {
         if (settingsPanel == null || settingsButton == null) return;
         boolean opening = settingsPanel.getVisibility() != View.VISIBLE;
+        if (opening) {
+            settingsAnchorX = params.x;
+            settingsAnchorY = params.y;
+        }
         settingsPanel.setVisibility(opening ? View.VISIBLE : View.GONE);
         settingsButton.setText(opening ? "×" : "⚙");
-        root.post(this::ensureInDisplay);
+        if (opening) {
+            root.post(this::ensureInDisplay);
+        } else {
+            // Bảng ⚙ mở rộng kích thước cửa sổ có thể bị ép khỏi mép màn.
+            // Đo cụm nút, không đo root cũ: root chưa kịp thu nhỏ khi post().
+            View controls = (View) toggleButton.getParent();
+            params.x = clamp(settingsAnchorX, 0,
+                    Math.max(0, displayWidth - controls.getWidth()));
+            params.y = clamp(settingsAnchorY, 0,
+                    Math.max(0, displayHeight - controls.getHeight()));
+            if (attached) windowManager.updateViewLayout(root, params);
+        }
     }
 
     void updateTranslationVisibility(boolean visible) {
         if (!visible && settingsPanel != null) {
-            settingsPanel.setVisibility(View.GONE);
-            settingsButton.setText("⚙");
+            if (settingsPanel.getVisibility() == View.VISIBLE) toggleSettings();
         }
         // INVISIBLE giữ nguyên chỗ của ⚙ trong LinearLayout: bấm Ẩn/Hiện
         // không thay đổi chiều cao cụm nút hay tọa độ X/Y của Dịch và toggle.
@@ -387,6 +403,12 @@ final class FloatingOverlayView {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (dragged && settingsPanel != null &&
+                        settingsPanel.getVisibility() == View.VISIBLE) {
+                    // Kéo chủ ý lúc đang mở ⚙ tạo vị trí neo mới.
+                    settingsAnchorX = params.x;
+                    settingsAnchorY = params.y;
+                }
                 if (!dragged && !captionMode) {
                     if (view == settingsButton) {
                         toggleSettings();
@@ -419,8 +441,13 @@ final class FloatingOverlayView {
 
     private void ensureInDisplay() {
         if (!attached) return;
-        int width = Math.max(root.getWidth(), Math.max(params.width, 1));
-        int height = Math.max(root.getHeight(), 1);
+        // Sau khi đóng ⚙, root có thể còn giữ kích thước bảng ở frame cũ.
+        // Dùng kích thước cụm nút để không ép lại vị trí neo vừa khôi phục.
+        boolean settingsClosed = settingsPanel != null &&
+                settingsPanel.getVisibility() != View.VISIBLE;
+        View measured = settingsClosed ? (View) toggleButton.getParent() : root;
+        int width = Math.max(measured.getWidth(), Math.max(params.width, 1));
+        int height = Math.max(measured.getHeight(), 1);
         int x = clamp(params.x, 0, Math.max(0, displayWidth - width));
         int y = clamp(params.y, 0, Math.max(0, displayHeight - height));
         if (x != params.x || y != params.y) {

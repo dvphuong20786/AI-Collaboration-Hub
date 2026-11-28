@@ -254,7 +254,12 @@ public class GameTranslateService extends Service {
             requestManualRefresh();
             return START_NOT_STICKY;
         }
-        if (!ACTION_START.equals(intent.getAction()) || running) return START_NOT_STICKY;
+        if (running) return START_NOT_STICKY;
+        if (!ACTION_START.equals(intent.getAction())) {
+            // Không giữ service mới tạo khi nhận Intent không hợp lệ.
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         translationMode = MODE_CAPTION.equals(intent.getStringExtra(EXTRA_MODE))
                 ? MODE_CAPTION : MODE_MANUAL;
 
@@ -428,9 +433,9 @@ public class GameTranslateService extends Service {
     private void setLabelsVisible(boolean visible) {
         labelsVisible = visible;
         if (overlayRoot != null) {
-            // Neu dang doi khung hinh sach, khong hien nhan truoc luc capture.
-            boolean waitingForCleanFrame = scanInProgress && pendingCapture != null;
-            overlayRoot.setVisibility(visible && !waitingForCleanFrame ?
+            // Giữ nhãn ẩn cho đến khi OCR hoàn tất; không nháy lại chữ cũ
+            // trong lúc đang giải mã ảnh hoặc nhận dạng văn bản.
+            overlayRoot.setVisibility(visible && !scanInProgress ?
                     View.VISIBLE : View.INVISIBLE);
         }
         if (floatingView != null) floatingView.updateTranslationVisibility(visible);
@@ -597,9 +602,8 @@ public class GameTranslateService extends Service {
             handler.postDelayed(pendingCapture, WAIT_FOR_NEW_FRAME_MS);
             return;
         }
-        // Khôi phục lớp phủ ngay sau khi lấy được ảnh (hoặc hết lượt chờ).
-        if (overlayRoot != null) overlayRoot.setVisibility(
-                labelsVisible ? View.VISIBLE : View.INVISIBLE);
+        // Không hiện nhãn cũ trong lúc giải mã/OCR ảnh mới.
+        // finishScan() sẽ khôi phục lớp phủ sau khi nhãn đã được cập nhật.
         if (image == null) {
             if (!failed) reportOcrError(new IllegalStateException(
                     staleFrame ? "Chưa có khung hình mới sau khi ẩn lớp dịch"
@@ -711,7 +715,9 @@ public class GameTranslateService extends Service {
                         consecutiveOcrErrors = 0;
                         processText(result, bitmap.getWidth(), bitmap.getHeight());
                     })
-                    .addOnFailureListener(this::reportOcrError)
+                    .addOnFailureListener(error -> {
+                        if (running && scanId == frameId) reportOcrError(error);
+                    })
                     .addOnCompleteListener(task -> {
                         bitmap.recycle();
                         finishScan(scanId);
@@ -772,8 +778,10 @@ public class GameTranslateService extends Service {
         candidates.sort(Comparator.comparingInt(this::lineScore).reversed());
         // OCR doi khi bo sot toan bo chu o mot khung hinh. Khong nhap nhay
         // xoa overlay chi vi mot lan quet rong.
-        if (candidates.isEmpty() && !currentLines.isEmpty() &&
-                consecutiveEmptyOcrScans++ < EMPTY_OCR_GRACE_SCANS) {
+        if (candidates.isEmpty() && OcrQualityPolicy.giuNhanCuSauQuetRong(
+                isCaptionMode(), !currentLines.isEmpty(),
+                consecutiveEmptyOcrScans, EMPTY_OCR_GRACE_SCANS)) {
+            consecutiveEmptyOcrScans++;
             return;
         }
         consecutiveEmptyOcrScans = 0;
@@ -789,7 +797,7 @@ public class GameTranslateService extends Service {
 
         // Khi bam Dich luc dang An, khong hien nhan cu truoc capture.
         // OCR da cap nhat vi tri moi xong thi bat nhan va doi nut thanh An.
-        if (revealAfterManualRefresh && !manualRefreshQueued) {
+        if (revealAfterManualRefresh && !manualRefreshQueued && !currentLines.isEmpty()) {
             revealAfterManualRefresh = false;
             setLabelsVisible(true);
         }
@@ -1125,6 +1133,9 @@ public class GameTranslateService extends Service {
             } else {
                 // Quet loi/rong khong duoc tu bat chu cu o lan quet khac.
                 revealAfterManualRefresh = false;
+                if (overlayRoot != null) {
+                    overlayRoot.setVisibility(labelsVisible ? View.VISIBLE : View.INVISIBLE);
+                }
             }
             return;
         }
