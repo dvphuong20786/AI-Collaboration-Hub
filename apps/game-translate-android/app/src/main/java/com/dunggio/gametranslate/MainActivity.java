@@ -27,6 +27,8 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 101;
     private TextView status;
+    private SeekBar textSizeBar;
+    private TextView textSizeLabel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,7 +60,7 @@ public class MainActivity extends Activity {
                 "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
                 "• Chế độ Phụ đề nổi không nháy, kéo tiêu đề để di chuyển.\n" +
-                "• Chế độ Đúng vị trí: nhấn ⟳ Dịch để quét; nút Ẩn / Hiện để chơi tiếp.\n" +
+                "• Đúng vị trí: nhấn ⟳ Dịch; Ẩn / Hiện để chơi tiếp; ⚙ để chỉnh ngay trên game.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
                 "Tác giả: phuongdv · Liên hệ: 0855550200");
         description.setTextSize(16);
@@ -91,13 +93,13 @@ public class MainActivity extends Activity {
 
         int savedPercent = Math.max(70, Math.min(110,
                 prefs.getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
-        TextView textSizeLabel = new TextView(this);
+        textSizeLabel = new TextView(this);
         textSizeLabel.setText("CỠ CHỮ DỊCH: " + savedPercent + "%");
         textSizeLabel.setTextSize(14);
         textSizeLabel.setTextColor(Color.rgb(20, 34, 52));
         textSizeLabel.setPadding(0, dp(16), 0, 0);
         content.addView(textSizeLabel);
-        SeekBar textSizeBar = new SeekBar(this);
+        textSizeBar = new SeekBar(this);
         textSizeBar.setMin(70);
         textSizeBar.setMax(110);
         textSizeBar.setProgress(savedPercent);
@@ -170,6 +172,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (status != null) updateOverlayStatus();
+        if (textSizeBar != null) {
+            int percent = Math.max(70, Math.min(110,
+                    getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                            .getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
+            if (textSizeBar.getProgress() != percent) textSizeBar.setProgress(percent);
+            textSizeLabel.setText("CỠ CHỮ DỊCH: " + percent + "%");
+        }
     }
 
     private void updateOverlayStatus() {
