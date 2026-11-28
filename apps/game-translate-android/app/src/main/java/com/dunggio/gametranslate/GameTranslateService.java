@@ -1354,3 +1354,6 @@ public class GameTranslateService extends Service {
         }
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
+        super.onDestroy();
+    }
+}
