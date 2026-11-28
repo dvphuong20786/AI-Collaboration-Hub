@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -72,6 +73,7 @@ public class GameTranslateService extends Service {
     public static final String ACTION_REFRESH = "com.dunggio.gametranslate.REFRESH";
     public static final String EXTRA_MODE = "translation_mode";
     public static final String PREF_MODE = "translation_mode";
+    public static final String PREF_TEXT_SIZE_PERCENT = "text_size_percent";
     public static final String MODE_CAPTION = "caption";
     public static final String MODE_MANUAL = "manual";
     public static final String EXTRA_RESULT_CODE = "projection_result_code";
@@ -126,6 +128,9 @@ public class GameTranslateService extends Service {
     private FloatingOverlayView floatingView;
     private String translationMode = MODE_MANUAL;
     private boolean labelsVisible = true;
+    private float translationTextScale = 0.90f;
+    private SharedPreferences translationPreferences;
+    private SharedPreferences.OnSharedPreferenceChangeListener textScaleListener;
     private boolean manualRefreshQueued;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -190,6 +195,17 @@ public class GameTranslateService extends Service {
     public void onCreate() {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        translationPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        translationTextScale = readTextScale(translationPreferences);
+        textScaleListener = (prefs, key) -> {
+            if (!PREF_TEXT_SIZE_PERCENT.equals(key)) return;
+            handler.post(() -> {
+                translationTextScale = readTextScale(translationPreferences);
+                if (floatingView != null) floatingView.updateTextScale(translationTextScale);
+                if (running && !isCaptionMode()) refreshOverlay();
+            });
+        };
+        translationPreferences.registerOnSharedPreferenceChangeListener(textScaleListener);
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         translator = Translation.getClient(new TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.ENGLISH)
@@ -348,6 +364,11 @@ public class GameTranslateService extends Service {
         return params;
     }
 
+    private float readTextScale(SharedPreferences prefs) {
+        int percent = prefs.getInt(PREF_TEXT_SIZE_PERCENT, 90);
+        return Math.max(70, Math.min(110, percent)) / 100f;
+    }
+
     private boolean isCaptionMode() {
         return MODE_CAPTION.equals(translationMode);
     }
@@ -394,6 +415,7 @@ public class GameTranslateService extends Service {
         // Cua so nho co the keo: caption tu dong hoac nut lam moi thu cong.
         floatingView = new FloatingOverlayView(this, windowManager,
                 isCaptionMode(), this::requestManualRefresh, this::toggleLabelsVisibility);
+        floatingView.updateTextScale(translationTextScale);
         floatingView.show();
     }
 
@@ -822,7 +844,8 @@ public class GameTranslateService extends Service {
             if (!translated.contentEquals(label.getText())) label.setText(translated);
             float sourceSp = line.sourceLineHeight /
                     getResources().getDisplayMetrics().scaledDensity * 0.86f;
-            float preferredSp = Math.max(9f, Math.min(16f, sourceSp));
+            float preferredSp = Math.max(8f, Math.min(16f,
+                    sourceSp * translationTextScale));
 
             // Trung goc toa do voi dong chu tieng Anh goc.
             int x = Math.max(0, Math.min(contentWidth - 1,
@@ -850,7 +873,7 @@ public class GameTranslateService extends Service {
             boolean canShow = false;
             for (int attempt = 0; attempt < 3; attempt++) {
                 float sizeSp = attempt == 0 ? preferredSp :
-                        attempt == 1 ? Math.max(9f, preferredSp - 1.5f) : 9f;
+                        attempt == 1 ? Math.max(8f, preferredSp - 1.5f) : 8f;
                 label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
                 label.measure(
                         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
@@ -967,6 +990,9 @@ public class GameTranslateService extends Service {
 
     @Override
     public void onDestroy() {
+        if (translationPreferences != null && textScaleListener != null) {
+            translationPreferences.unregisterOnSharedPreferenceChangeListener(textScaleListener);
+        }
         running = false;
         frameId++;
         handler.removeCallbacks(scanRunnable);
