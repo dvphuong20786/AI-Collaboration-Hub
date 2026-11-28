@@ -1,3 +1,4 @@
-# Không đưa khóa API vào repository. Chỉ nhập trên điện thoại qua file picker.
+# Không commit khóa API. APK cá nhân lấy từ file local hoặc CI khi build.
 /gemini-key
 /gemini-key.*
+/app/src/main/assets/gemini-key

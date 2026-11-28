@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private int flashModelButtonId;
     private int liteModelButtonId;
     private boolean pendingOnlineSelection;
+    private boolean hienGeminiKeys;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +60,12 @@ public class MainActivity extends Activity {
                 GameTranslateService.PREFS_NAME, MODE_PRIVATE);
         prefs.edit().putString(GameTranslateService.PREF_MODE,
                 GameTranslateService.MODE_MANUAL).apply();
+        try {
+            GeminiKeyStore.napDanhSachDongGoi(this, false);
+        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
+            prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
+                    "Không nạp được key đóng gói: " + error.getMessage()).apply();
+        }
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(35), dp(22), dp(22));
@@ -180,9 +187,36 @@ public class MainActivity extends Activity {
         geminiConfig.addView(geminiKeyStatus);
 
         Button importKeys = new Button(this);
-        importKeys.setText("Nhập danh sách project từ file gemini-key");
+        importKeys.setText("Thay danh sách bằng file gemini-key khác");
         importKeys.setOnClickListener(v -> openGeminiKeyPicker());
         geminiConfig.addView(importKeys);
+        Button reloadBundledKeys = new Button(this);
+        reloadBundledKeys.setText("Nạp lại danh sách key có sẵn trong APK");
+        reloadBundledKeys.setOnClickListener(v -> {
+            try {
+                int count = GeminiKeyStore.napDanhSachDongGoi(this, true);
+                updateGeminiKeyStatus();
+                if (count > 0 && pendingOnlineSelection) {
+                    pendingOnlineSelection = false;
+                    providerGroup.check(onlineOption.getId());
+                }
+                status.setText(count > 0
+                        ? "Đã nạp lại " + count + " project từ APK."
+                        : "APK này không có file gemini-key đóng gói.");
+            } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
+                status.setText("Không nạp được key từ APK: " + error.getMessage());
+            }
+        });
+        geminiConfig.addView(reloadBundledKeys);
+        Button showKeys = new Button(this);
+        showKeys.setText("Hiện key của từng project");
+        showKeys.setOnClickListener(v -> {
+            hienGeminiKeys = !hienGeminiKeys;
+            showKeys.setText(hienGeminiKeys ? "Ẩn key của từng project"
+                    : "Hiện key của từng project");
+            refreshGeminiProjects();
+        });
+        geminiConfig.addView(showKeys);
         geminiProjectList = new LinearLayout(this);
         geminiProjectList.setOrientation(LinearLayout.VERTICAL);
         geminiConfig.addView(geminiProjectList);
@@ -321,8 +355,8 @@ public class MainActivity extends Activity {
                 pendingOnlineSelection = true;
                 geminiConfig.setVisibility(View.VISIBLE);
                 group.check(offlineOption.getId());
-                status.setText("Để bật Gemini, hãy chọn file gemini-key trên điện thoại.");
-                openGeminiKeyPicker();
+                status.setText("Chưa có key. Hãy nạp lại danh sách từ APK, " +
+                        "nhập file gemini-key khác hoặc dán key ở phần cấu hình.");
                 return;
             }
             prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
@@ -422,7 +456,7 @@ public class MainActivity extends Activity {
         geminiProjectList.addView(title);
         if (projects.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Chưa nhập file gemini-key. Dùng nút bên trên để chọn file trên điện thoại.");
+            empty.setText("Chưa có key. Có thể nạp từ APK hoặc nhập file riêng.");
             empty.setTextSize(12);
             geminiProjectList.addView(empty);
         } else {
@@ -435,6 +469,14 @@ public class MainActivity extends Activity {
                 option.setText(project + " — " + stats[0] + " / " +
                         GeminiModelPolicy.requestsPerDay(model) + " lượt · " +
                         stats[1] + " tokens (app này)");
+                if (hienGeminiKeys) {
+                    try {
+                        String key = GeminiKeyStore.docDuAn(this, project);
+                        option.append("\nAPI key: " + (key == null ? "Không tìm thấy" : key));
+                    } catch (GeneralSecurityException error) {
+                        option.append("\nAPI key: Không giải mã được");
+                    }
+                }
                 group.addView(option);
                 if (project.equals(chosen)) group.check(option.getId());
                 option.setOnClickListener(v -> {
@@ -534,8 +576,7 @@ public class MainActivity extends Activity {
                 }
                 status.setText("Đã nhập và mã hóa " + count + " project. " +
                         "Đã chọn Gemini nếu bạn vừa yêu cầu bật Online. " +
-                        "Không lưu file khóa vào APK/GitHub. " +
-                        "Nên xóa bản plaintext khi không cần nữa.");
+                        "Danh sách riêng đã thay thế các project đang dùng.");
             } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
                 pendingOnlineSelection = false;
                 status.setText("Không nhập được gemini-key: " + error.getMessage());
