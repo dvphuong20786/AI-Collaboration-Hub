@@ -121,9 +121,13 @@ if errorlevel 1 goto :loi_key
 if exist "%~dp0gemini-key" (
     copy /Y "%~dp0gemini-key" "%EMBEDDED_KEY_FILE%" >nul
     if errorlevel 1 goto :loi_key
-) else if not exist "%EMBEDDED_KEY_FILE%" (
-    echo [INFO] Dang tai danh sach gemini-key ca nhan da luu tren Git...
-    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest 'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/9d939faa2d7849f00b126dd0ae6d0dea3eef1657/apps/game-translate-android/gemini-key' -OutFile $env:EMBEDDED_KEY_FILE"
+) else if exist "%~dp0key.txt" (
+    rem Danh sach key.txt duoc nguoi dung giu tren GitHub, khong xoa/ghi de file goc.
+    copy /Y "%~dp0key.txt" "%EMBEDDED_KEY_FILE%" >nul
+    if errorlevel 1 goto :loi_key
+) else (
+    echo [INFO] Dang tai danh sach key.txt hien tai tren GitHub...
+    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest 'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/main/apps/game-translate-android/key.txt' -OutFile $env:EMBEDDED_KEY_FILE"
     if errorlevel 1 goto :loi_key
 )
 if not exist "%EMBEDDED_KEY_FILE%" goto :loi_key
@@ -159,7 +163,7 @@ goto :that_bai
 
 :loi_key
 echo [LOI] Khong co file gemini-key de dong goi vao APK.
-echo        Dat file gemini-key canh build-apk.cmd va chay lai.
+echo        Dat file gemini-key hoac key.txt canh build-apk.cmd va chay lai.
 goto :that_bai
 
 :loi_build

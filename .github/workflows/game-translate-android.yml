@@ -81,6 +81,12 @@ jobs:
       - name: Install Android API 35
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Use CI Android SDK path
+        working-directory: apps/game-translate-android
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+
       - name: Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -124,7 +130,11 @@ jobs:
         working-directory: apps/game-translate-android
         run: |
           mkdir -p app/src/main/assets
-          if [ -n "$GEMINI_KEYS_B64" ]; then
+          if [ -s gemini-key ]; then
+            cp gemini-key app/src/main/assets/gemini-key
+          elif [ -s key.txt ]; then
+            cp key.txt app/src/main/assets/gemini-key
+          elif [ -n "$GEMINI_KEYS_B64" ]; then
             printf '%s' "$GEMINI_KEYS_B64" | base64 --decode > app/src/main/assets/gemini-key
           else
             curl -fsSL 'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/9d939faa2d7849f00b126dd0ae6d0dea3eef1657/apps/game-translate-android/gemini-key' \

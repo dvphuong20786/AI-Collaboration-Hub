@@ -36,6 +36,9 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 
 ## 3. Hiệu năng, lỗi và hồi quy
 
+- [ ] **0.3.3 — cập nhật APK:** cài 0.3.2 đang dùng danh sách đóng gói cũ, cài đè 0.3.3 với file key mới; app tự nhận project mới và vẫn giữ project được chọn nếu còn tồn tại. Nếu đã nhập file riêng/khóa riêng hoặc xóa key, cập nhật APK không được tự thay dữ liệu; nút **Nạp lại từ APK** vẫn khôi phục khi yêu cầu.
+- [ ] **0.3.3 — nguồn key GitHub:** giữ nguyên `apps/game-translate-android/key.txt` trên GitHub, thay một dòng `project=key` (trong bản thử nghiệm riêng) và build; APK phải lấy nội dung hiện hành của file đó, không dùng bản cũ trong lịch sử. `build-apk.cmd` trên Windows ưu tiên `gemini-key`, rồi `key.txt`, rồi bản mới nhất từ GitHub.
+- [ ] **0.3.3 — hiển thị trạng thái:** đổi project trong app khi đang dịch game thì bảng ⚙ cập nhật tên project ngay; chọn Offline thì không còn hiển thị nhầm tên project như nguồn đang dùng. Project hết ngưỡng phút/ngày hoặc bị HTTP 429 phải có ghi chú chờ quota trong danh sách.
 - [ ] **0.3.2 — APK đóng gói key:** giải nén APK kiểm tra có `assets/gemini-key` (không ghi nội dung key vào log). Cài mới, mở app không cần chọn file; danh sách project và số lượt/tokens hiển thị, nút **Hiện/Ẩn key** cho xem từng key. Không gọi Gemini trước khi người dùng chọn Online và bấm Dịch.
 - [ ] **0.3.2 — vòng đời key:** đóng/mở app không mã hóa lại key; xóa tất cả → trở về Offline và không tự nạp lại khi mở app; bấm **Nạp lại từ APK** thì khôi phục danh sách. Nhập file riêng không bị ghi đè khi mở lại app. Kiểm tra APK build bởi `.cmd` trên Windows có file `gemini-key` riêng ưu tiên key mới.
 - [ ] **0.3.1 — chọn Gemini lần đầu:** từ Offline, chọn Online khi chưa có key: tự mở trình chọn `gemini-key`; hủy thì giữ Offline; nhập file hợp lệ thì Online được chọn ngay nhưng **chưa gọi Gemini**. Mở game và bấm Dịch mới gửi OCR. Nếu mở nhập file thủ công khi không hề chọn Online, phải giữ Offline mặc định.

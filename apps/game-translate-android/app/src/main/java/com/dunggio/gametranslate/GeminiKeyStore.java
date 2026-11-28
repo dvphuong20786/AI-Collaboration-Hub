@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -32,8 +33,13 @@ final class GeminiKeyStore {
     private static final String PREF_CIPHER = "gemini_user_key_cipher";
     private static final String PREF_IV = "gemini_user_key_iv";
     private static final String PREF_PROJECTS = "gemini_encrypted_projects";
-    private static final String PREF_SELECTED = "gemini_selected_project";
+    static final String PREF_SELECTED = "gemini_selected_project";
     private static final String PREF_EMBEDDED_IMPORTED = "gemini_embedded_key_imported";
+    private static final String PREF_EMBEDDED_FINGERPRINT = "gemini_embedded_key_fingerprint";
+    private static final String PREF_USER_OVERRIDE = "gemini_key_user_override";
+    // Dấu vân tay của danh sách đóng gói tại v0.3.2, để nâng cấp không ghi đè
+    // danh sách riêng mà người dùng đã thay sau khi cài bản đó.
+    private static final String LEGACY_BUNDLED_FINGERPRINT = "8b9d01344c8843fb";
 
     private GeminiKeyStore() {}
 
@@ -59,13 +65,14 @@ final class GeminiKeyStore {
         return generator.generateKey();
     }
 
-    private static JSONObject maHoa(String khoaApi) throws GeneralSecurityException {
+    private static JSONObject maHoa(String khoaApi, SecretKey key)
+            throws GeneralSecurityException {
         String khoa = khoaApi == null ? "" : khoaApi.trim();
         if (khoa.length() < 20 || khoa.contains(" ") || khoa.contains("\n")) {
             throw new GeneralSecurityException("Khóa API không hợp lệ");
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, layKhoaMaHoa(true));
+        cipher.init(Cipher.ENCRYPT_MODE, key);
         String maHoa = Base64.encodeToString(
                 cipher.doFinal(khoa.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
         String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
@@ -77,11 +84,12 @@ final class GeminiKeyStore {
     }
 
     static void luu(Context context, String khoaApi) throws GeneralSecurityException {
-        JSONObject encrypted = maHoa(khoaApi);
+        JSONObject encrypted = maHoa(khoaApi, layKhoaMaHoa(true));
         context.getSharedPreferences(GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putString(PREF_CIPHER, encrypted.optString("cipher"))
                 .putString(PREF_IV, encrypted.optString("iv"))
-                .putString(PREF_SELECTED, "").apply();
+                .putString(PREF_SELECTED, "")
+                .putBoolean(PREF_USER_OVERRIDE, true).apply();
     }
 
     private static String giaiMa(String maHoa, String iv) throws GeneralSecurityException {
@@ -133,10 +141,15 @@ final class GeminiKeyStore {
     }
 
     static int nhapDanhSach(Context context, String contents) throws GeneralSecurityException {
-        Map<String, String> source = GeminiProjectFileParser.parse(contents);
+        return ghiDanhSach(context, GeminiProjectFileParser.parse(contents), null);
+    }
+
+    private static int ghiDanhSach(Context context, Map<String, String> source,
+            String bundledFingerprint) throws GeneralSecurityException {
         JSONArray encrypted = new JSONArray();
+        SecretKey encryptionKey = layKhoaMaHoa(true);
         for (Map.Entry<String, String> project : source.entrySet()) {
-            JSONObject item = maHoa(project.getValue());
+            JSONObject item = maHoa(project.getValue(), encryptionKey);
             try {
                 item.put("project", project.getKey());
             } catch (JSONException error) {
@@ -148,8 +161,17 @@ final class GeminiKeyStore {
                 GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
         String selected = prefs.getString(PREF_SELECTED, "");
         if (!source.containsKey(selected)) selected = source.keySet().iterator().next();
-        prefs.edit().putString(PREF_PROJECTS, encrypted.toString())
-                .putString(PREF_SELECTED, selected).apply();
+        SharedPreferences.Editor edit = prefs.edit()
+                .putString(PREF_PROJECTS, encrypted.toString())
+                .putString(PREF_SELECTED, selected);
+        if (bundledFingerprint == null) {
+            edit.putBoolean(PREF_USER_OVERRIDE, true);
+        } else {
+            edit.putBoolean(PREF_EMBEDDED_IMPORTED, true)
+                    .putBoolean(PREF_USER_OVERRIDE, false)
+                    .putString(PREF_EMBEDDED_FINGERPRINT, bundledFingerprint);
+        }
+        edit.apply();
         return source.size();
     }
 
@@ -157,9 +179,8 @@ final class GeminiKeyStore {
             throws IOException, GeneralSecurityException {
         SharedPreferences prefs = context.getSharedPreferences(
                 GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE);
-        // Người dùng đã xóa key hoặc nhập danh sách riêng: không tự ghi đè sau mỗi lần mở.
-        if (!napLai && (prefs.getBoolean(PREF_EMBEDDED_IMPORTED, false)
-                || !danhSachDuAn(context).isEmpty())) return 0;
+        // Không tự ghi đè danh sách người dùng đã nhập hoặc xóa chủ ý.
+        if (!napLai && prefs.getBoolean(PREF_USER_OVERRIDE, false)) return 0;
 
         try (InputStream input = context.getAssets().open("gemini-key")) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -171,10 +192,40 @@ final class GeminiKeyStore {
                 }
                 output.write(buffer, 0, read);
             }
-            int count = nhapDanhSach(context,
+            Map<String, String> bundled = GeminiProjectFileParser.parse(
                     new String(output.toByteArray(), StandardCharsets.UTF_8));
-            prefs.edit().putBoolean(PREF_EMBEDDED_IMPORTED, true).apply();
-            return count;
+            String fingerprint = GeminiProjectFileParser.fingerprint(bundled);
+            if (!napLai) {
+                String previous = prefs.getString(PREF_EMBEDDED_FINGERPRINT, "");
+                if (fingerprint.equals(previous)) return 0;
+                if (previous.isEmpty() && prefs.getBoolean(PREF_EMBEDDED_IMPORTED, false)) {
+                    if (prefs.getString(PREF_SELECTED, "").isEmpty() &&
+                            prefs.contains(PREF_CIPHER)) {
+                        prefs.edit().putBoolean(PREF_USER_OVERRIDE, true).apply();
+                        return 0;
+                    }
+                    // Nâng cấp v0.3.2: chỉ cập nhật tự động nếu các key đang lưu
+                    // đúng là danh sách cũ đã được đóng gói, không phải file riêng.
+                    Map<String, String> existing = new LinkedHashMap<>();
+                    for (String project : danhSachDuAn(context)) {
+                        existing.put(project, docDuAn(context, project));
+                    }
+                    if (!LEGACY_BUNDLED_FINGERPRINT.equals(
+                            GeminiProjectFileParser.fingerprint(existing))) {
+                        prefs.edit().putBoolean(PREF_USER_OVERRIDE, true).apply();
+                        return 0;
+                    }
+                    if (LEGACY_BUNDLED_FINGERPRINT.equals(fingerprint)) {
+                        prefs.edit().putString(PREF_EMBEDDED_FINGERPRINT, fingerprint).apply();
+                        return 0;
+                    }
+                } else if (previous.isEmpty() && (prefs.contains(PREF_CIPHER) ||
+                        !danhSachDuAn(context).isEmpty())) {
+                    // Bản cũ có khóa nhập riêng: giữ nguyên.
+                    return 0;
+                }
+            }
+            return ghiDanhSach(context, bundled, fingerprint);
         } catch (FileNotFoundException absent) {
             // Build thử nghiệm không có asset vẫn cho nhập key thủ công.
             return 0;
@@ -210,6 +261,7 @@ final class GeminiKeyStore {
         context.getSharedPreferences(GameTranslateService.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().remove(PREF_CIPHER).remove(PREF_IV)
                 .remove(PREF_PROJECTS).remove(PREF_SELECTED)
-                .putBoolean(PREF_EMBEDDED_IMPORTED, true).apply();
+                .putBoolean(PREF_EMBEDDED_IMPORTED, true)
+                .putBoolean(PREF_USER_OVERRIDE, true).apply();
     }
 }

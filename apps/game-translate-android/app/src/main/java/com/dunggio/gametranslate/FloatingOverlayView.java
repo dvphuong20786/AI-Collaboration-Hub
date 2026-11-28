@@ -376,9 +376,13 @@ final class FloatingOverlayView {
 
     void capNhatNguonDich(String provider) {
         if (providerButton != null) {
-            String project = GeminiKeyStore.tenDuAnDaChon(providerButton.getContext());
-            providerButton.setText("Nguồn dịch — " +
-                    (project.isEmpty() ? "khóa nhập tay" : project) + ":");
+            if (GameTranslateService.PROVIDER_GEMINI.equals(provider)) {
+                String project = GeminiKeyStore.tenDuAnDaChon(providerButton.getContext());
+                providerButton.setText("Nguồn dịch — Gemini (" +
+                        (project.isEmpty() ? "khóa nhập tay" : project) + "):");
+            } else {
+                providerButton.setText("Nguồn dịch — Offline:");
+            }
         }
         if (quickProviderOptions != null) {
             SharedPreferences prefs = quickProviderOptions.getContext().getSharedPreferences(

@@ -61,7 +61,11 @@ public class MainActivity extends Activity {
         prefs.edit().putString(GameTranslateService.PREF_MODE,
                 GameTranslateService.MODE_MANUAL).apply();
         try {
-            GeminiKeyStore.napDanhSachDongGoi(this, false);
+            int imported = GeminiKeyStore.napDanhSachDongGoi(this, false);
+            if (imported > 0) {
+                prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
+                        "Đã nạp " + imported + " project từ APK; chưa gọi API").apply();
+            }
         } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
             prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
                     "Không nạp được key đóng gói: " + error.getMessage()).apply();
@@ -195,6 +199,10 @@ public class MainActivity extends Activity {
         reloadBundledKeys.setOnClickListener(v -> {
             try {
                 int count = GeminiKeyStore.napDanhSachDongGoi(this, true);
+                if (count > 0) {
+                    prefs.edit().putString(GameTranslateService.PREF_GEMINI_STATUS,
+                            "Đã nạp lại " + count + " project từ APK; chưa gọi API").apply();
+                }
                 updateGeminiKeyStatus();
                 if (count > 0 && pendingOnlineSelection) {
                     pendingOnlineSelection = false;
@@ -214,7 +222,7 @@ public class MainActivity extends Activity {
             hienGeminiKeys = !hienGeminiKeys;
             showKeys.setText(hienGeminiKeys ? "Ẩn key của từng project"
                     : "Hiện key của từng project");
-            refreshGeminiProjects();
+            updateGeminiKeyStatus();
         });
         geminiConfig.addView(showKeys);
         geminiProjectList = new LinearLayout(this);
@@ -431,7 +439,8 @@ public class MainActivity extends Activity {
         String keyState = hasGeminiKey()
                 ? "✓ Đã lưu khóa mã hóa. Đang chọn: " +
                         (selected.isEmpty() ? "khóa nhập tay" : selected) +
-                        " (không hiện khóa API)."
+                        (hienGeminiKeys ? " (đang hiện API key bên dưới)." :
+                                " (key đang được che).")
                 : "Chưa có khóa Gemini. ML Kit Offline vẫn hoạt động bình thường.";
         String usageState = getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                 .getString(GameTranslateService.PREF_GEMINI_STATUS,
@@ -468,7 +477,9 @@ public class MainActivity extends Activity {
                 option.setId(View.generateViewId());
                 option.setText(project + " — " + stats[0] + " / " +
                         GeminiModelPolicy.requestsPerDay(model) + " lượt · " +
-                        stats[1] + " tokens (app này)");
+                        stats[1] + " tokens (app này)" +
+                        (GeminiUsageStats.conHanMuc(this, project, model) ? "" :
+                                " · Tạm hết lượt/đang chờ quota"));
                 if (hienGeminiKeys) {
                     try {
                         String key = GeminiKeyStore.docDuAn(this, project);

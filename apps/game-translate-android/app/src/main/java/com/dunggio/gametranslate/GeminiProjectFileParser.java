@@ -44,4 +44,18 @@ final class GeminiProjectFileParser {
         if (projects.isEmpty()) throw new IllegalArgumentException("File gemini-key rỗng");
         return projects;
     }
+
+    // Dấu vân tay ổn định theo thứ tự project=key; chỉ dùng để nhận ra
+    // danh sách APK cũ, không dùng như mã hóa hay chữ ký bảo mật.
+    static String fingerprint(Map<String, String> projects) {
+        long hash = 0xcbf29ce484222325L;
+        for (Map.Entry<String, String> project : projects.entrySet()) {
+            String line = project.getKey() + "=" + project.getValue() + "\n";
+            for (int i = 0; i < line.length(); i++) {
+                hash ^= line.charAt(i);
+                hash *= 0x100000001b3L;
+            }
+        }
+        return Long.toHexString(hash);
+    }
 }
