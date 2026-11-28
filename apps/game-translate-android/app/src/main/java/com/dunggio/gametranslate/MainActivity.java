@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -294,26 +295,37 @@ public class MainActivity extends Activity {
             empty.setTextSize(12);
             geminiProjectList.addView(empty);
         } else {
-            RadioGroup group = new RadioGroup(this);
-            group.setOrientation(RadioGroup.VERTICAL);
             for (String project : projects) {
                 int[] stats = GeminiUsageStats.homNay(this, project, model);
-                RadioButton option = new RadioButton(this);
-                option.setId(View.generateViewId());
-                option.setText(project + "    " + stats[0] + "/" +
-                        GeminiModelPolicy.requestsPerDay(model) + " lượt" +
-                        (GeminiUsageStats.conHanMuc(this, project, model) ? "" :
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(4), dp(5), dp(4), dp(5));
+                TextView projectName = new TextView(this);
+                projectName.setText(project);
+                projectName.setTextColor(project.equals(chosen) ?
+                        Color.rgb(0, 117, 156) : Color.rgb(20, 34, 52));
+                projectName.setTextSize(14);
+                projectName.setSingleLine(true);
+                projectName.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(projectName, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                TextView usage = new TextView(this);
+                usage.setText(stats[0] + "/" + GeminiModelPolicy.requestsPerDay(model) +
+                        " lượt" + (GeminiUsageStats.conHanMuc(this, project, model) ? "" :
                                 " · Chờ quota"));
-                group.addView(option);
-                if (project.equals(chosen)) group.check(option.getId());
-                option.setOnClickListener(v -> {
+                usage.setTextSize(12);
+                usage.setTextColor(Color.rgb(72, 88, 102));
+                row.addView(usage);
+                row.setContentDescription("Project " + project + ", " + usage.getText());
+                row.setOnClickListener(v -> {
                     GeminiKeyStore.chonDuAn(this, project);
                     geminiProjectList.post(this::refreshGeminiProjects);
                     status.setText("Đã chọn project " + project + ". Không tự gửi API; " +
                             "bấm Dịch trên game khi cần.");
                 });
+                geminiProjectList.addView(row);
             }
-            geminiProjectList.addView(group);
         }
     }
 
