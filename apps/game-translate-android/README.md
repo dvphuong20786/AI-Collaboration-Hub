@@ -34,15 +34,17 @@ Không sửa APK của game và không cần root.
 ## Build ra APK trên Windows bằng một file `.cmd`
 
 1. Cài Android Studio và Android SDK Platform 35 trong SDK Manager. Với Gradle 8.9, dùng **JDK 17–22** (khuyên JDK 17).
-2. Nhấn đúp **`build-apk.cmd`** ngay trong thư mục này.
+2. Nhấn đúp **`build-apk.cmd`** ngay trong thư mục này. Nếu Android SDK nằm ở ổ đĩa khác (ví dụ `F:\UDEMY\Flutter\Android\Sdk`), script sẽ hỏi **Android SDK Location**; dán đường dẫn hiển thị trong **Tools → SDK Manager**. Script ghi nhớ đường dẫn hợp lệ cho các lần build sau.
 3. Script tìm một JDK tương thích **17–22** (thử `JAVA_HOME`, JDK của Android Studio rồi `PATH`), kiểm tra Android SDK Platform 35 và SDK Build-Tools; tự tải Gradle **8.9** chính thức nếu chưa có bản đã tải, kiểm SHA-256 và chạy Gradle build debug. Nếu bản tải Gradle lỗi SHA-256, script xóa đúng tệp ZIP cache lỗi để lần sau tải lại. Lần đầu cần Internet để tải Gradle và thư viện ML Kit.
 4. Khi build thành công, APK nằm tại **`dist/GameTranslateVI-debug.apk`**. Không dùng APK debug để phát hành lên Play Store.
 
 Script không tự bỏ qua lỗi build và không in thông báo thành công nếu Gradle thất bại.
 
+**Khắc phục lỗi `Chua co Android SDK Platform 35`:** Trong **SDK Manager → SDK Platforms**, mở **Android 15.0 (VanillaIceCream)** và chọn **Android SDK Platform 35** (không phải `35-ext14`/`35-ext15`), nhấn **Apply**. Nếu đã cài nhưng script vẫn báo thiếu, khi script hỏi hãy dán chính xác **Android SDK Location**, hoặc từ CMD chạy `build-apk.cmd "F:\UDEMY\Flutter\Android\Sdk"` (đổi đường dẫn cho đúng máy). Script chỉ chấp nhận SDK khi tìm thấy file `platforms\android-35\android.jar`.
+
 ## Build bằng Android Studio / Gradle (cách thay thế)
 
-Mở thư mục `android-game-translate` bằng Android Studio có Android SDK 35, Java 17 và Gradle 8.9; để IDE đồng bộ Gradle (AGP 8.7.3). Chọn `Build > Build APK(s)` hoặc chạy:
+Mở thư mục `apps/game-translate-android` (chứa `settings.gradle`) bằng Android Studio có Android SDK 35, Java 17 và Gradle 8.9; để IDE đồng bộ Gradle (AGP 8.7.3). Chọn `Build > Build APK(s)` hoặc chạy:
 
 ```sh
 gradle --no-daemon assembleDebug
