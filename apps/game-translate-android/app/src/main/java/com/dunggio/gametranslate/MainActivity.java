@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -29,6 +30,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Mot lan khi nang cap ban cu: chuyen ve che do thu cong theo yeu cau
+        // moi. Lua chon do nguoi dung doi sau do van duoc ghi nho.
+        SharedPreferences prefs = getSharedPreferences(
+                GameTranslateService.PREFS_NAME, MODE_PRIVATE);
+        if (!prefs.getBoolean("manual_default_v3_applied", false)) {
+            prefs.edit().putString(GameTranslateService.PREF_MODE,
+                    GameTranslateService.MODE_MANUAL)
+                    .putBoolean("manual_default_v3_applied", true).apply();
+        }
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(35), dp(22), dp(22));
@@ -66,16 +76,16 @@ public class MainActivity extends Activity {
         modeGroup.setOrientation(RadioGroup.VERTICAL);
         RadioButton captionOption = new RadioButton(this);
         captionOption.setId(View.generateViewId());
-        captionOption.setText("Phụ đề nổi — tự dịch liên tục, không nháy (mặc định)");
+        captionOption.setText("Phụ đề nổi — tự dịch liên tục, không nháy");
         RadioButton manualOption = new RadioButton(this);
         manualOption.setId(View.generateViewId());
-        manualOption.setText("Đúng vị trí — bấm nút ⟳ Dịch để làm mới");
-        modeGroup.addView(captionOption);
+        manualOption.setText("Đúng vị trí — bấm ⟳ Dịch để làm mới (mặc định)");
         modeGroup.addView(manualOption);
-        String selectedMode = getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
-                .getString(GameTranslateService.PREF_MODE, GameTranslateService.MODE_CAPTION);
-        modeGroup.check(GameTranslateService.MODE_MANUAL.equals(selectedMode)
-                ? manualOption.getId() : captionOption.getId());
+        modeGroup.addView(captionOption);
+        String selectedMode = prefs.getString(GameTranslateService.PREF_MODE,
+                GameTranslateService.MODE_MANUAL);
+        modeGroup.check(GameTranslateService.MODE_CAPTION.equals(selectedMode)
+                ? captionOption.getId() : manualOption.getId());
         content.addView(modeGroup);
 
         Button start = new Button(this);
@@ -178,7 +188,7 @@ public class MainActivity extends Activity {
         service.putExtra(GameTranslateService.EXTRA_MODE,
                 getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                         .getString(GameTranslateService.PREF_MODE,
-                                GameTranslateService.MODE_CAPTION));
+                                GameTranslateService.MODE_MANUAL));
         try {
             getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
                     .edit().remove(GameTranslateService.PREF_LAST_ERROR).apply();
