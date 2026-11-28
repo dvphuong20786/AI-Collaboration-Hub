@@ -52,6 +52,14 @@ APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build t
 4. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game.
 5. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
 
+## Thiết bị ưu tiên: Samsung Galaxy A04s (SM-A047)
+
+- Galaxy A04s dùng Exynos 850 và màn hình HD+ 720 × 1600. Dự án đặt `minSdk 26`, không giới hạn ABI, nên có thể tạo APK debug để cài thử trên A04s đang chạy Android 12/13/14. **Chưa xác nhận chạy thực tế trên A04s**.
+- Trên điện thoại: vào **Cài đặt → Ứng dụng → GameTranslate VI**, cấp quyền **Xuất hiện trên cùng** (hoặc mục **Truy cập đặc biệt → Xuất hiện trên cùng**). Khi bấm Bắt đầu, chọn chia sẻ **toàn màn hình** nếu điện thoại hỏi.
+- Nếu hệ thống dừng app khi chuyển sang game, kiểm tra cài đặt Pin của GameTranslate VI và cho phép chạy nền. Việc này có thể tăng hao pin.
+- Chu kỳ quét mặc định ~1,9 giây **cộng** thời gian OCR/dịch. Với chip Exynos 850, cần đo độ giật game, RAM và nhiệt độ; có thể tăng `SCAN_INTERVAL_MS` trong `GameTranslateService.java` để giảm tải.
+- `.cmd` chạy trên **Windows có Android Studio/SDK**, không chạy trực tiếp trên A04s. Sau khi build, chuyển file `dist/GameTranslateVI-debug.apk` sang điện thoại rồi cài.
+
 ## Quyền riêng tư
 
 Ảnh màn hình được xử lý trong bộ nhớ thiết bị để OCR. Ứng dụng không lưu ảnh và không có chức năng upload ảnh. Mô hình dịch do ML Kit tải từ dịch vụ Google lần đầu; xem điều khoản ML Kit khi phân phối sản phẩm.
