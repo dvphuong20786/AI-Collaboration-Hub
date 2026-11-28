@@ -108,6 +108,12 @@ public class OcrParagraphGrouperTest {
                 new OcrParagraphGrouper.Line("Attack", 100, 220, 164, 237));
         check(OcrParagraphGrouper.group(effectThenBadge, 40, 12).size() == 2,
                 "Effect followed by short UI badge must remain separate");
+        List<OcrParagraphGrouper.Line> splitEffect = Arrays.asList(
+                new OcrParagraphGrouper.Line("Deal 12 damage.", 100, 240, 230, 257),
+                new OcrParagraphGrouper.Line("Each", 100, 260, 139, 277),
+                new OcrParagraphGrouper.Line("Heretic restores 12 HP.", 100, 280, 260, 297));
+        check(OcrParagraphGrouper.group(splitEffect, 40, 12).size() == 1,
+                "OCR splitting Each into one word must not split card description");
         System.out.println("Passed " + checks + " OCR paragraph assertions.");
     }
 }

@@ -46,6 +46,7 @@ final class OcrParagraphGrouper {
         // Mo ta hieu ung tren la bai thuong ngan, nhung khong phai ten the.
         return text.startsWith("deal ") || text.startsWith("draw ") ||
                 text.startsWith("gain ") || text.startsWith("add ") ||
+                text.equals("each") || text.equals("all") ||
                 text.startsWith("each ") || text.startsWith("heal ") ||
                 text.startsWith("restore ") || text.startsWith("when ") ||
                 text.startsWith("after ") || text.startsWith("if ") ||
