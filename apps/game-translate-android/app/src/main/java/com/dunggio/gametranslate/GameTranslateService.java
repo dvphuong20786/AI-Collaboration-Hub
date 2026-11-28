@@ -364,9 +364,10 @@ public class GameTranslateService extends Service {
             return START_NOT_STICKY;
         }
 
-        updateNotification("Đang chuẩn bị mô hình dịch (lần đầu cần Wi-Fi)...");
+        updateNotification("Đang chuẩn bị mô hình dịch (lần đầu cần Internet)...");
         try {
-            translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
+            // Online da la mac dinh: khong khoa lan dau su dung khi chi co 4G/5G.
+            translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
                     .addOnSuccessListener(ignored -> {
                         if (!running) return;
                         modelsReady = true;
@@ -380,8 +381,8 @@ public class GameTranslateService extends Service {
                     .addOnFailureListener(error -> {
                         Log.e(TAG, "Không tải được mô hình dịch", error);
                         if (running) {
-                            rememberError("Tải mô hình dịch thất bại. Kiểm tra Wi-Fi và thử lại.");
-                            updateNotification("Lỗi tải mô hình dịch. Kiểm tra Wi-Fi rồi thử lại.");
+                            rememberError("Tải mô hình dịch thất bại. Kiểm tra Internet và thử lại.");
+                            updateNotification("Lỗi tải mô hình dịch. Kiểm tra Internet rồi thử lại.");
                             stopSelf();
                         }
                     });
@@ -1025,6 +1026,17 @@ public class GameTranslateService extends Service {
                 handler.post(() -> {
                     if (!running || requestedScan != frameId ||
                             !PROVIDER_GEMINI.equals(translationProvider)) return;
+                    // Người dùng đổi key/model khi API đang xử lý: không áp kết quả
+                    // (hoặc lỗi quota) của project cũ lên lựa chọn vừa đổi.
+                    if (!project.equals(GeminiKeyStore.tenDuAnDaChon(this)) ||
+                            !model.equals(GeminiModelPolicy.normalize(
+                                    translationPreferences.getString(
+                                            GeminiModelPolicy.PREF_MODEL,
+                                            GeminiModelPolicy.MODE_LITE)))) {
+                        onlineFallbackForScan = true;
+                        requestPendingTranslations();
+                        return;
+                    }
                     if (result != null) {
                         for (Map.Entry<String, String> entry : result.lines.entrySet()) {
                             if (containsCurrentLine(entry.getKey())) {

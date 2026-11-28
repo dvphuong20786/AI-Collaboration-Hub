@@ -28,6 +28,8 @@ Không sửa APK của game và không cần root.
 - **Bản 0.3.3 — review vòng đời key và cài đặt nhanh:** khi APK mới chứa danh sách `gemini-key` đã đổi, app tự cập nhật các project đã được nạp từ APK cũ, nhưng **không ghi đè** file/key người dùng tự nhập hoặc danh sách đã chủ động xóa. Nâng cấp từ v0.3.2 nhận diện được danh sách đóng gói cũ để chuyển tiếp mà không mất lựa chọn riêng. Mã hóa nhiều project tái sử dụng một lần đọc Android Keystore giúp giảm chờ khi khởi động. Khi đổi project từ màn chính, tên project trong bảng ⚙ trên game cập nhật ngay; Offline hiển thị đúng tên nguồn, danh sách project đánh dấu key đang chờ quota. Build ưu tiên **`key.txt` hiện hành trên GitHub** (hoặc `gemini-key` đặt cạnh script trên máy), không xóa hay sửa file nguồn; không giữ nhầm asset từ lần trước.
 - **Bản 0.3.4 — giao diện Gemini gọn:** màn hình chính chỉ có **3 radio chế độ** (Gemini Flash 2.5, Gemini Flash-Lite 3.1, Offline) và danh sách **tên project + lượt app đã dùng/ngày**; bỏ hẳn khối cấu hình khóa, chọn model tầng hai, nhập/lộ/xóa key, nút nạp lại và liên kết AI Studio. Bảng ⚙ trong game xếp **Flash 2.5 → Flash-Lite 3.1 → Offline**; bỏ dòng trạng thái và bảng đọc toàn bộ bản dịch, thay bằng **danh sách project và lượt đã dùng**, cũng có thể chọn project ngay trên game. Nếu APK có key, lần mở app tự khôi phục cả danh sách từng bị xóa ở bản cũ và đồng bộ mỗi khi file đóng gói thay đổi; không sửa/xóa `key.txt` trên GitHub. Offline vẫn mặc định, chuyển Online không tự gọi API. Số lượt hiển thị do **ứng dụng này** ghi nhận, không phải quota tổng thực tế trên Google.
 - **Bản 0.3.5 — danh sách project đúng mẫu:** thay radio chọn project bằng từng hàng chữ **`tên project     đã dùng/giới hạn lượt`**, không hiện thêm nút tròn hoặc khối cấu hình. Mỗi hàng có thể chạm để chọn project (hàng đang chọn đổi màu); cùng danh sách này xuất hiện trong màn hình chính và ⚙ trong game. Ba radio chế độ dịch vẫn giữ nguyên, Offline ở cuối. Các số liệu là thống kê nội bộ app của model Gemini đang chọn, theo ngày UTC.
+- **Bản 0.3.6 — sửa Online và Android Studio Run:** mặc định chọn **Gemini Flash-Lite 3.1 Online** trên lần chạy đầu/nâng cấp; các lựa chọn về sau được nhớ. Có thể chọn Online kể cả khi key chưa nạp được; không còn tự bật lại radio Offline ngay khi chạm. Bấm **⟳ Dịch** mới gọi Gemini; thiếu key/quota thì fallback Offline. ▶ **Run**, Build trong Android Studio và `build-apk.cmd` đều được Gradle tự lấy key từ `gemini-key` trên máy, `key.txt` tại dự án hoặc GitHub, giữ bản đã tải khi mất kết nối. Khi đổi project/model lúc đang chờ Gemini, phản hồi cũ không còn ghi đè màn hình. **Không xóa/sửa `key.txt` trên GitHub.**
+- **Mạng lúc khởi động:** bản 0.3.6 tải model ML Kit dự phòng qua Wi-Fi **hoặc** dữ liệu di động; Online mặc định không còn bị chặn chỉ vì máy đang dùng 4G/5G.
 - Khi nâng cấp từ bản 0.2.0, ứng dụng đặt lại chế độ mặc định thành thủ công **một lần**; lựa chọn đổi sau đó vẫn được ghi nhớ.
 - Lấy khung hình và xử lý ảnh ở luồng nền. **Dịch thủ công nhận OCR ở độ phân giải gốc** để đọc chữ game nhỏ chính xác hơn; chỉ phụ đề tự động giảm ảnh xuống 82% để tiết kiệm CPU/RAM.
 - Có thanh chỉnh **Cỡ chữ dịch 70–110%** ở màn hình chính (mặc định **90%**, nhỏ hơn bản cũ 10%). Chỉnh lúc app đang chạy sẽ cập nhật cỡ chữ dịch đang hiển thị; cả hai chế độ dùng cùng thiết lập.
@@ -63,7 +65,7 @@ Không sửa APK của game và không cần root.
 1. Cài Android Studio và Android SDK Platform 35 trong SDK Manager. Với Gradle 8.9, dùng **JDK 17–22** (khuyên JDK 17).
 2. Nhấn đúp **`build-apk.cmd`** ngay trong thư mục này. Nếu Android SDK nằm ở ổ đĩa khác (ví dụ `F:\UDEMY\Flutter\Android\Sdk`), script sẽ hỏi **Android SDK Location**; dán đường dẫn hiển thị trong **Tools → SDK Manager**. Script ghi nhớ đường dẫn hợp lệ cho các lần build sau.
 3. Script tìm một JDK tương thích **17–22** (thử `JAVA_HOME`, JDK của Android Studio rồi `PATH`), kiểm tra Android SDK Platform 35 và SDK Build-Tools; tự tải Gradle **8.9** chính thức nếu chưa có bản đã tải, kiểm SHA-256 và chạy Gradle build debug. Nếu bản tải Gradle lỗi SHA-256, script xóa đúng tệp ZIP cache lỗi để lần sau tải lại. Lần đầu cần Internet để tải Gradle và thư viện ML Kit.
-   Để thay key đóng gói, đặt file UTF-8 tên **`gemini-key`** cạnh `build-apk.cmd` (mỗi dòng `project=key`); script ưu tiên đọc lại file đó **mỗi lần build**. Nếu không có, script đọc **`key.txt`** trong thư mục dự án; nếu thiếu cả hai, script tải `key.txt` hiện hành từ GitHub. File `key.txt` trên GitHub do người dùng quản lý, script không xóa hay sửa; `gemini-key` bên cạnh script không bị commit tự động.
+   Để thay key đóng gói, đặt file UTF-8 tên **`gemini-key`** cạnh `build-apk.cmd` (mỗi dòng `project=key`). Gradle tự đọc lại file đó **mỗi lần build**, sau đó tới **`key.txt`** trong thư mục dự án, cuối cùng tải `key.txt` hiện hành từ GitHub nếu chưa có file tại máy. Nếu GitHub tạm không truy cập được, Gradle giữ danh sách asset từ bản trước (nếu có). Không sửa/xóa `key.txt` trên GitHub.
 4. Khi build thành công, APK nằm tại **`dist/GameTranslateVI-debug.apk`**. Không dùng APK debug để phát hành lên Play Store.
 
 Script không tự bỏ qua lỗi build và không in thông báo thành công nếu Gradle thất bại.
@@ -77,6 +79,8 @@ CI ưu tiên `gemini-key` hoặc `key.txt` hiện hành trong repository; nếu 
 
 Mở thư mục `apps/game-translate-android` (chứa `settings.gradle`) bằng Android Studio có Android SDK 35, Java 17 và Gradle 8.9; để IDE đồng bộ Gradle (AGP 8.7.3). Chọn `Build > Build APK(s)` hoặc chạy:
 
+Nút **▶ Run** trong Android Studio cũng tự đồng bộ danh sách key trước khi đóng gói/cài lên điện thoại. Không cần chạy `.cmd` trước.
+
 ```sh
 gradle --no-daemon assembleDebug
 ```
@@ -89,10 +93,10 @@ APK debug sẽ ở `app/build/outputs/apk/debug/app-debug.apk` sau khi **build t
 2. Chọn **Cho phép hiển thị trên ứng dụng khác**, sau đó quay về app.
 3. Chế độ mặc định là **Đúng vị trí**, làm mới bằng nút **⟳ Dịch**; không còn lựa chọn Phụ đề nổi tự động.
 4. Bấm **Bắt đầu dịch** rồi cấp quyền **Chia sẻ toàn bộ màn hình** (Android 14+ được yêu cầu chế độ này theo API chính thức).
-5. Chờ tải model dịch lần đầu (kết nối Wi-Fi), sau đó mở game và bấm **⟳ Dịch** trên màn hình khi cần làm mới.
+5. Chờ tải model dịch lần đầu (Wi-Fi hoặc 4G/5G), sau đó mở game và bấm **⟳ Dịch** trên màn hình khi cần làm mới.
 6. Muốn dừng: kéo thanh thông báo và chọn **Dừng dịch**, hoặc quay về app và bấm **Dừng**.
 
-### Cấu hình dịch Online (tùy chọn, mặc định tắt)
+### Cấu hình dịch Online (mặc định Gemini Flash-Lite 3.1)
 
 1. Mở ứng dụng: danh sách **tên project — lượt app đã dùng trong ngày / giới hạn cục bộ** tự hiện từ `gemini-key` đóng gói (không lộ API key). Chạm tên project muốn dùng.
 2. Từ **3 radio** trong màn chính, chọn **Online — Gemini Flash 2.5** hoặc **Online — Gemini Flash-Lite 3.1**; bấm **Bắt đầu dịch**, cấp quyền chụp màn hình, vào game và bấm **⟳ Dịch** khi cần. App không gửi request khi chỉ mở cài đặt hoặc đổi model/project.

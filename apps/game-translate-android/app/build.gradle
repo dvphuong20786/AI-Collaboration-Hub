@@ -10,8 +10,8 @@ android {
         applicationId 'com.dunggio.gametranslate'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '0.3.5'
+        versionCode 18
+        versionName '0.3.6'
     }
 
     compileOptions {
@@ -23,4 +23,54 @@ android {
 dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'com.google.mlkit:translate:17.0.3'
+}
+
+// Android Studio Run, Gradle build va build-apk.cmd dung chung mot nguon key.
+// Moi lan build, uu tien file Windows; neu khong co thi tai key.txt GitHub.
+def dongGoiGeminiKey = tasks.register('dongGoiGeminiKey') {
+    doLast {
+        File keyDongGoi = file('src/main/assets/gemini-key')
+        File keyTrenMay = [rootProject.file('gemini-key'), rootProject.file('key.txt')]
+                .find { it.isFile() && it.length() > 0 }
+        byte[] danhSachKey
+        if (keyTrenMay != null) {
+            danhSachKey = keyTrenMay.bytes
+        } else {
+            java.net.HttpURLConnection ketNoi = null
+            try {
+                ketNoi = (java.net.HttpURLConnection) new java.net.URL(
+                        'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/main/apps/game-translate-android/key.txt'
+                ).openConnection()
+                ketNoi.setConnectTimeout(6000)
+                ketNoi.setReadTimeout(6000)
+                ketNoi.setRequestProperty('User-Agent', 'GameTranslateVI-Gradle')
+                if (ketNoi.responseCode != 200) {
+                    throw new IOException('GitHub HTTP ' + ketNoi.responseCode)
+                }
+                danhSachKey = ketNoi.inputStream.withCloseable { it.bytes }
+            } catch (IOException loi) {
+                if (!keyDongGoi.isFile() || keyDongGoi.length() == 0) {
+                    throw new GradleException('Khong tai duoc key.txt va chua co key luu tren may.', loi)
+                }
+                logger.lifecycle('[INFO] Mat ket noi GitHub; dung danh sach key da dong goi lan truoc.')
+                return
+            } finally {
+                ketNoi?.disconnect()
+            }
+        }
+        if (danhSachKey.length == 0 || danhSachKey.length > 65536) {
+            throw new GradleException('Danh sach Gemini key rong hoac vuot 64 KB.')
+        }
+        if (!keyDongGoi.isFile() || !java.util.Arrays.equals(keyDongGoi.bytes, danhSachKey)) {
+            keyDongGoi.parentFile.mkdirs()
+            keyDongGoi.bytes = danhSachKey
+        }
+        logger.lifecycle('[OK] Da cap nhat danh sach Gemini project cho APK.')
+    }
+}
+
+// preBuild va merge*Assets deu cho dongGoiGeminiKey hoan tat truoc khi dong goi APK.
+tasks.matching { it.name == 'preBuild' ||
+        (it.name.startsWith('merge') && it.name.endsWith('Assets')) }.configureEach {
+    dependsOn dongGoiGeminiKey
 }

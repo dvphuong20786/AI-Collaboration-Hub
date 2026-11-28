@@ -113,26 +113,8 @@ if errorlevel 1 goto :loi_gradle
 if not exist "%GRADLE_BIN%" goto :loi_gradle
 
 :bat_dau_build
-rem Dong goi danh sach project=key cho APK ca nhan, khong in noi dung key.
-set "ASSET_DIRECTORY=%~dp0app\src\main\assets"
-set "EMBEDDED_KEY_FILE=%ASSET_DIRECTORY%\gemini-key"
-if not exist "%ASSET_DIRECTORY%" mkdir "%ASSET_DIRECTORY%"
-if errorlevel 1 goto :loi_key
-if exist "%~dp0gemini-key" (
-    copy /Y "%~dp0gemini-key" "%EMBEDDED_KEY_FILE%" >nul
-    if errorlevel 1 goto :loi_key
-) else if exist "%~dp0key.txt" (
-    rem Danh sach key.txt duoc nguoi dung giu tren GitHub, khong xoa/ghi de file goc.
-    copy /Y "%~dp0key.txt" "%EMBEDDED_KEY_FILE%" >nul
-    if errorlevel 1 goto :loi_key
-) else (
-    echo [INFO] Dang tai danh sach key.txt hien tai tren GitHub...
-    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest 'https://raw.githubusercontent.com/dvphuong20786/AI-Collaboration-Hub/main/apps/game-translate-android/key.txt' -OutFile $env:EMBEDDED_KEY_FILE"
-    if errorlevel 1 goto :loi_key
-)
-if not exist "%EMBEDDED_KEY_FILE%" goto :loi_key
-for %%F in ("%EMBEDDED_KEY_FILE%") do if %%~zF EQU 0 goto :loi_key
-echo [OK] APK se kem san danh sach Gemini project (khong hien key).
+rem Gradle dong bo key tu file Windows hoac GitHub cho ca Android Studio Run.
+echo [INFO] Gradle se tu cap nhat danh sach Gemini project truoc khi build.
 echo.
 echo [INFO] Dang build APK debug...
 call "%GRADLE_BIN%" --no-daemon :app:assembleDebug
@@ -159,11 +141,6 @@ exit /b 0
 
 :loi_gradle
 echo [LOI] Tai hoac khoi tao Gradle that bai. Kiem tra ket noi mang va thu lai.
-goto :that_bai
-
-:loi_key
-echo [LOI] Khong co file gemini-key de dong goi vao APK.
-echo        Dat file gemini-key hoac key.txt canh build-apk.cmd va chay lai.
 goto :that_bai
 
 :loi_build
