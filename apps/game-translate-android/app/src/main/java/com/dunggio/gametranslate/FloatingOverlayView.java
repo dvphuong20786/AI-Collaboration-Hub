@@ -155,7 +155,9 @@ final class FloatingOverlayView {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             gearParams.bottomMargin = dp(context, 2);
             controls.addView(settings, 0, gearParams);
-            manualRoot.addView(controls);
+            manualRoot.addView(controls, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
 
             LinearLayout options = new LinearLayout(context);
             options.setOrientation(LinearLayout.VERTICAL);
