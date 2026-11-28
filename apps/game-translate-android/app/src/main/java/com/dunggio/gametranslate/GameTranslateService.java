@@ -28,6 +28,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
@@ -88,7 +89,7 @@ public class GameTranslateService extends Service {
     // Chi giu overlay an khoang 3 khung hinh, thay vi 110 ms.
     private static final long HIDE_BEFORE_CAPTURE_MS = 50;
     private static final int EMPTY_OCR_GRACE_SCANS = 1;
-    private static final float OCR_SCALE = 0.82f;
+    private static final float AUTO_OCR_SCALE = 0.82f;
     private static final int MAX_LINES = 12;
     private static final int MAX_CAPTION_LINES = 3;
     private static final int MAX_IN_FLIGHT = 4;
@@ -158,15 +159,14 @@ public class GameTranslateService extends Service {
         final String original;
         final Rect bounds;
         final int sourceLineHeight;
+        final int sourceLineCount;
 
-        RecognizedLine(String original, Rect bounds) {
-            this(original, bounds, Math.max(1, bounds.height()));
-        }
-
-        RecognizedLine(String original, Rect bounds, int sourceLineHeight) {
+        RecognizedLine(String original, Rect bounds, int sourceLineHeight,
+                int sourceLineCount) {
             this.original = original;
             this.bounds = bounds;
             this.sourceLineHeight = sourceLineHeight;
+            this.sourceLineCount = sourceLineCount;
         }
     }
 
@@ -360,7 +360,7 @@ public class GameTranslateService extends Service {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
         // Chỉ có MỘT cửa sổ overlay, alpha < 0.8 để Android 12+ cho chạm xuyên.
-        params.alpha = 0.70f;
+        params.alpha = 0.75f;
         return params;
     }
 
@@ -553,8 +553,11 @@ public class GameTranslateService extends Service {
             ByteBuffer buffer = plane.getBuffer();
             buffer.rewind();
             padded.copyPixelsFromBuffer(buffer);
-            int outputWidth = Math.max(1, Math.round(width * OCR_SCALE));
-            int outputHeight = Math.max(1, Math.round(height * OCR_SCALE));
+            // Che do thu cong: giu nguyen do phan giai cho font game nho.
+            // Phu de tu dong van thu nho de giam tai CPU/RAM.
+            float scale = isCaptionMode() ? AUTO_OCR_SCALE : 1.0f;
+            int outputWidth = Math.max(1, Math.round(width * scale));
+            int outputHeight = Math.max(1, Math.round(height * scale));
             Bitmap small = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888);
             try {
                 Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -653,7 +656,7 @@ public class GameTranslateService extends Service {
     }
 
     private void processText(Text recognized, int ocrWidth, int ocrHeight) {
-        List<RecognizedLine> candidates = new ArrayList<>();
+        List<OcrParagraphGrouper.Line> raw = new ArrayList<>();
         float scaleX = overlayWidth / (float) ocrWidth;
         float scaleY = overlayHeight / (float) ocrHeight;
         Rect panelBounds = floatingView != null ? floatingView.getBounds() : null;
@@ -667,12 +670,20 @@ public class GameTranslateService extends Service {
                         Math.round(box.left * scaleX), Math.round(box.top * scaleY),
                         Math.round(box.right * scaleX), Math.round(box.bottom * scaleY));
                 if (panelBounds != null && Rect.intersects(panelBounds, position)) continue;
-                candidates.add(new RecognizedLine(original, position));
+                raw.add(new OcrParagraphGrouper.Line(original,
+                        position.left, position.top, position.right, position.bottom));
             }
         }
-        // Noi cac dong mo ta la bai bi xuong dong. Chi noi khi dong sau
-        // bat dau bang chu thuong/so va nam ngay ben duoi cung cot.
-        candidates = joinWrappedLines(candidates);
+        // Dich ca doan van (ca khi dong sau bat dau bang chu hoa) giup
+        // ML Kit co ngu canh va tranh nhieu nhan nho de len nhau.
+        List<RecognizedLine> candidates = new ArrayList<>();
+        for (OcrParagraphGrouper.Line paragraph :
+                OcrParagraphGrouper.group(raw, dp(40), dp(12))) {
+            candidates.add(new RecognizedLine(paragraph.text,
+                    new Rect(paragraph.left, paragraph.top,
+                            paragraph.right, paragraph.bottom),
+                    paragraph.originalLineHeight, paragraph.lineCount));
+        }
         candidates.sort(Comparator.comparingInt(this::lineScore).reversed());
         // OCR doi khi bo sot toan bo chu o mot khung hinh. Khong nhap nhay
         // xoa overlay chi vi mot lan quet rong.
@@ -691,54 +702,17 @@ public class GameTranslateService extends Service {
         }
         refreshOverlay();
 
-        for (RecognizedLine line : currentLines) {
-            String original = line.original;
-            Long retryAt = translationRetryAt.get(original);
-            if (translationCache.containsKey(original) ||
-                    inFlightTranslations.contains(original) ||
-                    (retryAt != null && SystemClock.elapsedRealtime() < retryAt) ||
-                    inFlightTranslations.size() >= MAX_IN_FLIGHT) continue;
-            requestTranslation(original);
-        }
+        requestPendingTranslations();
     }
 
-    private List<RecognizedLine> joinWrappedLines(List<RecognizedLine> source) {
-        source.sort((a, b) -> {
-            int order = Integer.compare(a.bounds.top, b.bounds.top);
-            return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
-        });
-        List<RecognizedLine> joined = new ArrayList<>();
-        for (RecognizedLine next : source) {
-            String text = next.original;
-            boolean continuation = !text.isEmpty() &&
-                    (Character.isLowerCase(text.charAt(0)) || Character.isDigit(text.charAt(0)));
-            int best = -1;
-            int bestGap = Integer.MAX_VALUE;
-            if (continuation) {
-                for (int i = 0; i < joined.size(); i++) {
-                    RecognizedLine previous = joined.get(i);
-                    int gap = next.bounds.top - previous.bounds.bottom;
-                    int maxGap = Math.max(dp(10), previous.sourceLineHeight);
-                    if (gap < -dp(3) || gap > maxGap ||
-                            Math.abs(next.bounds.left - previous.bounds.left) > dp(32) ||
-                            previous.original.length() + text.length() > 220) continue;
-                    if (gap < bestGap) {
-                        best = i;
-                        bestGap = gap;
-                    }
-                }
-            }
-            if (best < 0) {
-                joined.add(next);
-            } else {
-                RecognizedLine previous = joined.get(best);
-                Rect union = new Rect(previous.bounds);
-                union.union(next.bounds);
-                joined.set(best, new RecognizedLine(
-                        previous.original + " " + text, union, previous.sourceLineHeight));
-            }
-        }
-        return joined;
+    private void requestPendingTranslations() {
+        if (!running || !modelsReady || currentLines.isEmpty()) return;
+        List<String> visible = new ArrayList<>(currentLines.size());
+        for (RecognizedLine line : currentLines) visible.add(line.original);
+        List<String> ready = TranslationQueuePolicy.selectPending(
+                visible, translationCache.keySet(), inFlightTranslations,
+                translationRetryAt, SystemClock.elapsedRealtime(), MAX_IN_FLIGHT);
+        for (String original : ready) requestTranslation(original);
     }
 
     private void requestTranslation(String original) {
@@ -763,13 +737,16 @@ public class GameTranslateService extends Service {
         try {
             translator.translate(original)
                     .addOnSuccessListener(value -> {
-                        if (!running || value == null || value.trim().isEmpty()) return;
+                        // Ket qua den sau timeout khong duoc ghi de task moi.
+                        if (!running || translationTimeouts.get(original) != timeout ||
+                                value == null || value.trim().isEmpty()) return;
                         consecutiveTranslateErrors = 0;
                         translationRetryAt.remove(original);
                         translationCache.put(original, value.trim());
                         if (containsCurrentLine(original)) refreshOverlay();
                     })
                     .addOnFailureListener(error -> {
+                        if (!running || translationTimeouts.get(original) != timeout) return;
                         Log.w(TAG, "Không dịch được một dòng (độ dài " +
                                 original.length() + ")", error);
                         translationRetryAt.put(original,
@@ -794,6 +771,9 @@ public class GameTranslateService extends Service {
         handler.removeCallbacks(timeout);
         translationTimeouts.remove(original);
         inFlightTranslations.remove(original);
+        // Hoan thanh 1 slot -> cap slot cho dong OCR con lai, ke ca khi
+        // nguoi dung chon che do thu cong va khong quet tiep.
+        if (running) handler.post(this::requestPendingTranslations);
     }
 
     private boolean containsCurrentLine(String original) {
@@ -812,6 +792,13 @@ public class GameTranslateService extends Service {
         Set<String> activeKeys = new HashSet<>();
         Map<String, Integer> repeated = new HashMap<>();
         List<Rect> occupied = new ArrayList<>();
+        // Bo cuc xuong theo thu tu doc, nhung hang doi dich van uu tien
+        // cau thoai theo diem so. Tranh doan duoi che doan phia tren.
+        List<RecognizedLine> placementOrder = new ArrayList<>(currentLines);
+        placementOrder.sort((a, b) -> {
+            int order = Integer.compare(a.bounds.top, b.bounds.top);
+            return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
+        });
         // BoundingBox OCR la toa do man hinh. Toa do trong FrameLayout
         // lai tinh tu goc cua window overlay, co the lech tren Samsung
         // landscape do inset/cutout. Chuyen dung he toa do moi lan ve.
@@ -820,7 +807,7 @@ public class GameTranslateService extends Service {
         int contentWidth = overlayRoot.getWidth() > 0 ? overlayRoot.getWidth() : overlayWidth;
         int contentHeight = overlayRoot.getHeight() > 0 ? overlayRoot.getHeight() : overlayHeight;
 
-        for (RecognizedLine line : currentLines) {
+        for (RecognizedLine line : placementOrder) {
             String translated = translationCache.get(line.original);
             if (translated == null || translated.isEmpty() ||
                     translated.equalsIgnoreCase(line.original)) continue;
@@ -834,13 +821,14 @@ public class GameTranslateService extends Service {
             if (newLabel) {
                 label = new TextView(this);
                 label.setTextColor(Color.WHITE);
-                label.setMaxLines(4);
                 label.setPadding(dp(2), dp(1), dp(2), dp(1));
                 GradientDrawable background = new GradientDrawable();
-                background.setColor(Color.rgb(22, 34, 54));
+                background.setColor(Color.rgb(8, 13, 22));
                 background.setCornerRadius(dp(3));
                 label.setBackground(background);
             }
+            label.setMaxLines(Math.min(18, Math.max(4, line.sourceLineCount + 4)));
+            label.setEllipsize(TextUtils.TruncateAt.END);
             if (!translated.contentEquals(label.getText())) label.setText(translated);
             float sourceSp = line.sourceLineHeight /
                     getResources().getDisplayMetrics().scaledDensity * 0.86f;
@@ -852,9 +840,23 @@ public class GameTranslateService extends Service {
                     line.bounds.left - windowOrigin[0]));
             int y = Math.max(0, Math.min(contentHeight - 1,
                     line.bounds.top - windowOrigin[1]));
+            int maxHeight = Math.max(1, contentHeight - y);
+            if (line.sourceLineCount > 1) {
+                maxHeight = Math.min(maxHeight,
+                        Math.max(dp(28), line.bounds.height() + dp(18)));
+            }
+            // Khong keo hop doan van xuong de mat doan goc phia duoi.
+            for (RecognizedLine other : currentLines) {
+                if (other == line || other.bounds.top <= line.bounds.top ||
+                        Math.abs(other.bounds.left - line.bounds.left) > dp(40)) continue;
+                maxHeight = Math.min(maxHeight,
+                        Math.max(1, other.bounds.top - line.bounds.top - dp(2)));
+            }
+            label.setMaxHeight(maxHeight);
             int availableWidth = Math.max(1, contentWidth - x - dp(2));
-            int wantedWidth = Math.max(dp(80),
-                    Math.round(line.bounds.width() * 1.15f) + dp(8));
+            int wantedWidth = Math.max(dp(72),
+                    Math.round(line.bounds.width() *
+                            (line.sourceLineCount > 1 ? 1.03f : 1.15f)) + dp(6));
             // Khong de van ban mot la bai tran sang cot la bai ke ben.
             for (RecognizedLine other : currentLines) {
                 if (other == line) continue;
