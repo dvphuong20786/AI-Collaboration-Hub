@@ -17,15 +17,25 @@ import java.util.Map;
 
 // Chỉ chạy từ network worker. Không gửi ảnh màn hình, chỉ gửi chữ OCR tiếng Anh.
 final class GeminiTranslationClient {
-    private static final String ENDPOINT = "https://generativelanguage.googleapis.com/" +
-            "v1beta/models/gemini-2.5-flash-lite:generateContent";
+    private static final String ENDPOINT_PREFIX = "https://generativelanguage.googleapis.com/" +
+            "v1beta/models/";
     private static final int MAX_RESPONSE_BYTES = 128 * 1024;
 
     private GeminiTranslationClient() {}
 
-    static Map<String, String> dichCacDoan(List<String> cacDoanTiengAnh, String khoaApi)
+    static final class Result {
+        final Map<String, String> lines;
+        final int totalTokens;
+
+        Result(Map<String, String> lines, int totalTokens) {
+            this.lines = lines;
+            this.totalTokens = totalTokens;
+        }
+    }
+
+    static Result dichCacDoan(List<String> cacDoanTiengAnh, String khoaApi, String modelMode)
             throws IOException {
-        if (cacDoanTiengAnh.isEmpty()) return new HashMap<>();
+        if (cacDoanTiengAnh.isEmpty()) return new Result(new HashMap<>(), 0);
         HttpURLConnection connection = null;
         try {
             JSONArray inputs = new JSONArray();
@@ -48,7 +58,9 @@ final class GeminiTranslationClient {
                             .put("maxOutputTokens", 4096));
             byte[] requestBytes = request.toString().getBytes(StandardCharsets.UTF_8);
 
-            connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+            // Model ID lấy từ whitelist, không lấy URL tùy ý từ file người dùng.
+            connection = (HttpURLConnection) new URL(ENDPOINT_PREFIX +
+                    GeminiModelPolicy.modelId(modelMode) + ":generateContent").openConnection();
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(15000);
@@ -95,7 +107,9 @@ final class GeminiTranslationClient {
                 }
             }
             if (results.isEmpty()) throw new IOException("Gemini không trả bản dịch hợp lệ");
-            return results;
+            JSONObject usage = payload.optJSONObject("usageMetadata");
+            int total = usage == null ? 0 : Math.max(0, usage.optInt("totalTokenCount", 0));
+            return new Result(results, total);
         } catch (JSONException error) {
             throw new IOException("Gemini trả định dạng JSON không hợp lệ", error);
         } finally {

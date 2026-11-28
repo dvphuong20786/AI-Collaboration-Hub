@@ -80,6 +80,7 @@ public class GameTranslateService extends Service {
     public static final String PREF_TEXT_SIZE_PERCENT = "text_size_percent";
     public static final String PREF_CONTROL_TRANSPARENCY = "control_transparency";
     public static final String PREF_TRANSLATION_PROVIDER = "translation_provider";
+    public static final String PREF_GEMINI_STATUS = "gemini_last_status";
     public static final String PROVIDER_OFFLINE = "offline";
     public static final String PROVIDER_GEMINI = "gemini";
     public static final String MODE_CAPTION = "caption";
@@ -129,6 +130,7 @@ public class GameTranslateService extends Service {
     // Chỉ bản dịch thực sự đến từ Gemini mới được bỏ qua trong lượt online sau.
     // Cache ML Kit có thể tồn tại từ trước lúc người dùng chuyển nguồn dịch.
     private final Set<String> onlineConfirmedKeys = new HashSet<>();
+    private String onlineCacheScope = "";
     private final Map<String, Runnable> translationTimeouts = new HashMap<>();
     private final Map<String, Long> translationRetryAt =
             new LinkedHashMap<String, Long>(100, 0.75f, true) {
@@ -232,6 +234,21 @@ public class GameTranslateService extends Service {
         translationPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         translationTextScale = readTextScale(translationPreferences);
         settingsListener = (prefs, key) -> {
+            if (PREF_GEMINI_STATUS.equals(key)) {
+                handler.post(() -> {
+                    if (floatingView != null) floatingView.capNhatTrangThaiGemini(
+                            translationPreferences.getString(PREF_GEMINI_STATUS,
+                                    "Chưa dùng Gemini Online"));
+                });
+                return;
+            }
+            if (GeminiModelPolicy.PREF_MODEL.equals(key)) {
+                handler.post(() -> {
+                    if (floatingView != null) floatingView.capNhatNguonDich(
+                            translationProvider);
+                });
+                return;
+            }
             if (PREF_TRANSLATION_PROVIDER.equals(key)) {
                 handler.post(() -> {
                     if (!running || isCaptionMode()) return;
@@ -895,9 +912,57 @@ public class GameTranslateService extends Service {
         if (delayMs > 0) handler.postDelayed(lichThuLaiDich, delayMs);
     }
 
+    private void chuyenOfflineViHetHanMuc(String reason) {
+        // Chuyển thực sự sang Offline, không chỉ fallback riêng lượt quét.
+        translationProvider = PROVIDER_OFFLINE;
+        onlineRefreshRequested = false;
+        onlineFallbackForScan = true;
+        onlineScanId = -1;
+        onlineReadyScanId = -1;
+        translationPreferences.edit()
+                .putString(PREF_TRANSLATION_PROVIDER, PROVIDER_OFFLINE)
+                .putString(PREF_GEMINI_STATUS, reason).apply();
+        if (floatingView != null) floatingView.capNhatNguonDich(PROVIDER_OFFLINE);
+        updateNotification(reason);
+    }
+
+    private void chuyenKeyKeTiepHoacOffline(String oldProject, String model, String reason) {
+        // Mỗi tên project trong file được hiểu là một quota độc lập.
+        // Không tự thử nhiều API trong một lần bấm Dịch: câu thiếu được
+        // ML Kit xử lý, lần bấm sau mới dùng key vừa chuyển.
+        List<String> projects = GeminiKeyStore.danhSachDuAn(this);
+        int start = projects.indexOf(oldProject);
+        for (int offset = 1; offset <= projects.size(); offset++) {
+            int index = (start + offset) % projects.size();
+            String next = projects.get(index);
+            if (next.equals(oldProject) || !GeminiUsageStats.conHanMuc(this, next, model)) {
+                continue;
+            }
+            GeminiKeyStore.chonDuAn(this, next);
+            onlineFallbackForScan = true;
+            if (floatingView != null) floatingView.capNhatNguonDich(translationProvider);
+            String message = reason + " — đã chuyển sang project " + next +
+                    "; bấm Dịch lần sau để dùng key mới";
+            translationPreferences.edit().putString(PREF_GEMINI_STATUS, message).apply();
+            updateNotification(message);
+            return;
+        }
+        chuyenOfflineViHetHanMuc(reason + " — không còn project khả dụng, đã chọn Offline");
+    }
+
     private void requestGeminiBatch() {
         if (onlineSubmittedScanId == frameId) return;
         onlineSubmittedScanId = frameId;
+        final String project = GeminiKeyStore.tenDuAnDaChon(this);
+        final String model = GeminiModelPolicy.normalize(translationPreferences.getString(
+                GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
+        // Bản dịch cache của project/model cũ không được chặn việc thử
+        // project/model mới khi người dùng chủ động bấm Dịch.
+        String scope = project + "|" + model;
+        if (!scope.equals(onlineCacheScope)) {
+            onlineConfirmedKeys.clear();
+            onlineCacheScope = scope;
+        }
         List<String> visible = new ArrayList<>(currentLines.size());
         for (RecognizedLine line : currentLines) visible.add(line.original);
         // Cache có giới hạn LRU: không giữ mãi trạng thái "đã dịch online"
@@ -919,41 +984,64 @@ public class GameTranslateService extends Service {
         }
         if (!GeminiRequestPolicy.duocGui(isCaptionMode() == false,
                 onlineScanId == frameId, apiKey != null, onlineRequestsSent)) {
-            onlineFallbackForScan = true;
-            updateNotification("Gemini chưa sẵn sàng/đã đạt giới hạn. Chuyển dịch offline.");
+            chuyenOfflineViHetHanMuc(apiKey == null
+                    ? "Gemini thiếu khóa — đã chọn Offline"
+                    : "Gemini đạt 20 lượt/phiên — đã chọn Offline");
+            requestPendingTranslations();
+            return;
+        }
+        final int requestedScan = frameId;
+        final String secret = apiKey;
+        // Giới hạn cục bộ theo project/model; nếu key hiện tại đạt ngưỡng,
+        // chỉ chuyển đến project khác do người dùng nhập, không đổi billing.
+        if (!GeminiUsageStats.thuGhiLuotGui(this, project, model)) {
+            chuyenKeyKeTiepHoacOffline(project, model,
+                    "Gemini đạt ngưỡng lượt/phút hoặc ngày của app");
             requestPendingTranslations();
             return;
         }
         onlineRequestsSent++;
-        final int requestedScan = frameId;
-        final String secret = apiKey;
         try {
             onlineTask = onlineWorker.submit(() -> {
-                Map<String, String> translated = null;
+                GeminiTranslationClient.Result translated = null;
                 String failure = null;
                 try {
-                    translated = GeminiTranslationClient.dichCacDoan(needTranslation, secret);
+                    translated = GeminiTranslationClient.dichCacDoan(
+                            needTranslation, secret, model);
+                    GeminiUsageStats.ghiToken(this, project, model, translated.totalTokens);
                 } catch (Exception error) {
                     // Không đưa văn bản OCR hoặc khóa vào log.
                     failure = error instanceof java.io.IOException ? error.getMessage()
                             : "Lỗi dịch online";
                 }
-                final Map<String, String> result = translated;
+                final GeminiTranslationClient.Result result = translated;
                 final String errorText = failure;
                 handler.post(() -> {
                     if (!running || requestedScan != frameId ||
                             !PROVIDER_GEMINI.equals(translationProvider)) return;
                     if (result != null) {
-                        for (Map.Entry<String, String> entry : result.entrySet()) {
+                        for (Map.Entry<String, String> entry : result.lines.entrySet()) {
                             if (containsCurrentLine(entry.getKey())) {
                                 translationCache.put(entry.getKey(), entry.getValue());
                                 onlineConfirmedKeys.add(entry.getKey());
                             }
                         }
                         refreshOverlay();
+                        translationPreferences.edit().putString(PREF_GEMINI_STATUS,
+                                "Gemini " + GeminiModelPolicy.modelId(model) +
+                                " đã dịch · " + result.totalTokens + " tokens phản hồi").apply();
                     } else {
                         rememberError("Gemini online không khả dụng: " + errorText);
-                        updateNotification("Gemini lỗi; tiếp tục dịch offline trên điện thoại.");
+                        if (errorText != null && errorText.contains("HTTP 429")) {
+                            GeminiUsageStats.ghi429(this, project, model);
+                            chuyenKeyKeTiepHoacOffline(project, model,
+                                    "Google trả 429 cho project " + project);
+                        } else {
+                            translationPreferences.edit().putString(PREF_GEMINI_STATUS,
+                                    "Gemini lỗi: " + errorText +
+                                    " — đang dùng ML Kit dự phòng").apply();
+                            updateNotification("Gemini lỗi; tiếp tục dịch offline trên điện thoại.");
+                        }
                     }
                     // Một batch thiếu vài câu không được bỏ trắng: dịch tiếp
                     // phần còn thiếu bằng ML Kit, không tự gửi lại API online.
