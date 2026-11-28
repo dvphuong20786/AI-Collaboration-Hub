@@ -36,7 +36,7 @@ final class GameTranslationRules {
         terms.put("attack", "Tấn công");
         terms.put("unlock", "Mở khóa");
         terms.put("sharp will", "Ý chí sắc bén");
-        terms.put("jumping shot", "Phát bắn nhảy");
+        terms.put("jumping shot", "Bắn khi nhảy");
         terms.put("ashes of sorrow", "Tàn tro bi thương");
         terms.put("in dlc ashes of sorrow", "Có trong DLC Tàn tro bi thương");
         terms.put("g.h. keely", "G.H. Keely");
