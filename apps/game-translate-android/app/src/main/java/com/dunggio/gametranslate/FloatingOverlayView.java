@@ -220,9 +220,9 @@ final class FloatingOverlayView {
                     dp(context, 2), dp(context, 5));
             khungDocDayDu.addView(noiDung);
             nutDocDayDu.setOnClickListener(v -> {
-                boolean show = khungDocDayDu.getVisibility() != View.VISIBLE;
-                khungDocDayDu.setVisibility(show ? View.VISIBLE : View.GONE);
-                nutDocDayDu.setText(show ? "▾ Thu gọn bản dịch" : "▸ Đọc toàn bộ bản dịch");
+                boolean dangMo = khungDocDayDu.getVisibility() != View.VISIBLE;
+                khungDocDayDu.setVisibility(dangMo ? View.VISIBLE : View.GONE);
+                nutDocDayDu.setText(dangMo ? "▾ Thu gọn bản dịch" : "▸ Đọc toàn bộ bản dịch");
                 manualRoot.post(this::ensureInDisplay);
             });
 
@@ -323,7 +323,7 @@ final class FloatingOverlayView {
         root.post(this::ensureInDisplay);
     }
 
-    void updateFullTranslations(String text) {
+    void capNhatBanDichDayDu(String text) {
         if (noiDungDocDayDu == null || TextUtils.equals(noiDungDocDayDu.getText(), text)) return;
         noiDungDocDayDu.setText(text);
     }

@@ -34,15 +34,17 @@ final class TranslationQueuePolicy {
     }
 
     // Trả về -1 nếu không còn đoạn lỗi nào chờ được thử lại.
-    static long delayUntilRetry(List<String> visible, Set<String> cached,
+    static long tinhThoiGianChoThuLai(List<String> visible, Set<String> cached,
             Set<String> inFlight, Map<String, Long> retryAt, long nowMs) {
-        long earliest = Long.MAX_VALUE;
+        long thoiDiemSomNhat = Long.MAX_VALUE;
         for (String original : visible) {
             if (original == null || cached.contains(original) ||
                     inFlight.contains(original)) continue;
-            Long when = retryAt.get(original);
-            if (when != null && when > nowMs && when < earliest) earliest = when;
+            Long thoiDiemThuLai = retryAt.get(original);
+            if (thoiDiemThuLai != null && thoiDiemThuLai > nowMs &&
+                    thoiDiemThuLai < thoiDiemSomNhat) thoiDiemSomNhat = thoiDiemThuLai;
         }
-        return earliest == Long.MAX_VALUE ? -1 : Math.max(1, earliest - nowMs);
+        return thoiDiemSomNhat == Long.MAX_VALUE ? -1 :
+                Math.max(1, thoiDiemSomNhat - nowMs);
     }
 }

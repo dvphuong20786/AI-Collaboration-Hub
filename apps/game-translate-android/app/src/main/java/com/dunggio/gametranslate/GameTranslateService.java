@@ -98,7 +98,7 @@ public class GameTranslateService extends Service {
     private static final int MAX_CACHED_LINES = 300;
     private static final long TRANSLATE_TIMEOUT_MS = 16000;
     private static final long TRANSLATE_RETRY_DELAY_MS = 12000;
-    private static final int MAX_TRANSLATION_ATTEMPTS = 2;
+    private static final int SO_LAN_DICH_TOI_DA = 2;
     private static final Pattern HAS_ENGLISH =
             Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
 
@@ -450,6 +450,7 @@ public class GameTranslateService extends Service {
             // Bỏ khung OCR cũ để không đưa tọa độ hướng cũ lên màn hình mới.
             frameId++;
             scanInProgress = false;
+            manualRefreshQueued = false;
             if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
             pendingCapture = null;
             overlayWidth = metrics.widthPixels;
@@ -757,7 +758,7 @@ public class GameTranslateService extends Service {
                 visible, translationCache.keySet(), inFlightTranslations,
                 translationRetryAt, nowMs, MAX_IN_FLIGHT);
         for (String original : ready) requestTranslation(original);
-        long delayMs = TranslationQueuePolicy.delayUntilRetry(visible,
+        long delayMs = TranslationQueuePolicy.tinhThoiGianChoThuLai(visible,
                 translationCache.keySet(), inFlightTranslations, translationRetryAt, nowMs);
         if (delayMs > 0) handler.postDelayed(lichThuLaiDich, delayMs);
     }
@@ -814,7 +815,7 @@ public class GameTranslateService extends Service {
     private void datLichThuLaiNeuCan(String original) {
         // Giới hạn hai lần xử lý để không gửi lại vô hạn khi model gặp lỗi cố định.
         int attempts = soLanDaThuDich.getOrDefault(original, 0);
-        long when = attempts >= MAX_TRANSLATION_ATTEMPTS
+        long when = attempts >= SO_LAN_DICH_TOI_DA
                 ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + TRANSLATE_RETRY_DELAY_MS;
         translationRetryAt.put(original, when);
     }
@@ -988,21 +989,21 @@ public class GameTranslateService extends Service {
 
     private void capNhatNoiDungDayDu() {
         if (floatingView == null || isCaptionMode()) return;
-        List<RecognizedLine> sorted = new ArrayList<>(currentLines);
-        sorted.sort((a, b) -> {
+        List<RecognizedLine> cacDoanTheoViTri = new ArrayList<>(currentLines);
+        cacDoanTheoViTri.sort((a, b) -> {
             int order = Integer.compare(a.bounds.top, b.bounds.top);
             return order != 0 ? order : Integer.compare(a.bounds.left, b.bounds.left);
         });
-        StringBuilder fullText = new StringBuilder();
-        for (RecognizedLine line : sorted) {
+        StringBuilder noiDungDayDu = new StringBuilder();
+        for (RecognizedLine line : cacDoanTheoViTri) {
             String translated = translationCache.get(line.original);
             if (translated == null || translated.trim().isEmpty() ||
                     translated.equalsIgnoreCase(line.original)) continue;
-            if (fullText.length() > 0) fullText.append("\n\n");
-            fullText.append("• ").append(translated.trim());
+            if (noiDungDayDu.length() > 0) noiDungDayDu.append("\n\n");
+            noiDungDayDu.append("• ").append(translated.trim());
         }
-        floatingView.updateFullTranslations(fullText.length() == 0
-                ? "Chưa có bản dịch. Hãy bấm ⟳ Dịch." : fullText.toString());
+        floatingView.capNhatBanDichDayDu(noiDungDayDu.length() == 0
+                ? "Chưa có bản dịch. Hãy bấm ⟳ Dịch." : noiDungDayDu.toString());
     }
 
     private void refreshCaption() {
