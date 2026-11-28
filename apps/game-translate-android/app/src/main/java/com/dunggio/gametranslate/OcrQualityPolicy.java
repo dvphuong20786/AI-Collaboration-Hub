@@ -41,4 +41,11 @@ final class OcrQualityPolicy {
         // tránh phủ đoạn rác lớn che game. Đoạn truyện dài vẫn được giữ lại.
         return translated.trim().length() <= Math.max(150, source.trim().length() * 2);
     }
+
+    static boolean giuNhanCuSauQuetRong(boolean cheDoTuDong, boolean coNhanCu,
+            int soLanQuetRongLienTiep, int soLanChoPhep) {
+        // Dịch thủ công chỉ quét một lượt: giữ nhãn cũ sẽ khiến chữ ma tồn tại
+        // mãi trên trang game mới không có văn bản.
+        return cheDoTuDong && coNhanCu && soLanQuetRongLienTiep < soLanChoPhep;
+    }
 }

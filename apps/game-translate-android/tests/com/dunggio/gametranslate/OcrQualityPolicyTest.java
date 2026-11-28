@@ -33,6 +33,14 @@ public class OcrQualityPolicyTest {
         check(OcrQualityPolicy.chapNhanBanDich("A longer story paragraph about the hero",
                 "Một đoạn truyện dài hơn nói về người anh hùng và cuộc phiêu lưu."),
                 "Real paragraphs must not be dropped merely because Vietnamese is longer");
+        check(!OcrQualityPolicy.giuNhanCuSauQuetRong(false, true, 0, 1),
+                "Manual refresh without OCR text must clear stale translated labels");
+        check(OcrQualityPolicy.giuNhanCuSauQuetRong(true, true, 0, 1),
+                "Automatic caption mode may tolerate one empty OCR frame");
+        check(!OcrQualityPolicy.giuNhanCuSauQuetRong(true, true, 1, 1),
+                "Automatic caption mode must clear labels after its grace period");
+        check(!OcrQualityPolicy.giuNhanCuSauQuetRong(true, false, 0, 1),
+                "No previous labels means there is nothing to retain");
         System.out.println("Passed " + checks + " OCR quality assertions.");
     }
 }
