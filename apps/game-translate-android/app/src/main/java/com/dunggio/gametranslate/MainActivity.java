@@ -37,10 +37,8 @@ public class MainActivity extends Activity {
     private LinearLayout geminiProjectList;
     private RadioGroup providerOptions;
     private int offlineButtonId;
-    private int onlineButtonId;
-    private RadioGroup modelOptions;
-    private int flashModelButtonId;
-    private int liteModelButtonId;
+    private int flashButtonId;
+    private int liteButtonId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -105,17 +103,22 @@ public class MainActivity extends Activity {
         content.addView(providerTitle);
         RadioGroup providerGroup = new RadioGroup(this);
         providerGroup.setOrientation(RadioGroup.VERTICAL);
+        RadioButton flashOption = new RadioButton(this);
+        flashOption.setId(View.generateViewId());
+        flashOption.setText("Online — Gemini Flash 2.5");
+        RadioButton liteOption = new RadioButton(this);
+        liteOption.setId(View.generateViewId());
+        liteOption.setText("Online — Gemini Flash-Lite 3.1");
         RadioButton offlineOption = new RadioButton(this);
         offlineOption.setId(View.generateViewId());
-        offlineOption.setText("ML Kit Offline — mặc định, không gửi chữ qua Internet");
-        RadioButton onlineOption = new RadioButton(this);
-        onlineOption.setId(View.generateViewId());
-        onlineOption.setText("Gemini Online — chỉ khi bấm Dịch thủ công");
+        offlineOption.setText("Offline — ML Kit (mặc định)");
+        providerGroup.addView(flashOption);
+        providerGroup.addView(liteOption);
         providerGroup.addView(offlineOption);
-        providerGroup.addView(onlineOption);
         providerOptions = providerGroup;
         offlineButtonId = offlineOption.getId();
-        onlineButtonId = onlineOption.getId();
+        flashButtonId = flashOption.getId();
+        liteButtonId = liteOption.getId();
         boolean savedOnline = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
                 prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                         GameTranslateService.PROVIDER_OFFLINE));
@@ -123,43 +126,16 @@ public class MainActivity extends Activity {
             prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                     GameTranslateService.PROVIDER_OFFLINE).apply();
         }
-        providerGroup.check(savedOnline ? onlineOption.getId() : offlineOption.getId());
-        content.addView(providerGroup);
-
-        TextView modelTitle = new TextView(this);
-        modelTitle.setText("MODEL GEMINI");
-        modelTitle.setTextSize(13);
-        modelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(modelTitle);
-        RadioGroup modelGroup = new RadioGroup(this);
-        RadioButton liteModel = new RadioButton(this);
-        liteModel.setId(View.generateViewId());
-        liteModel.setText("Gemini Flash-Lite 3.1");
-        RadioButton flashModel = new RadioButton(this);
-        flashModel.setId(View.generateViewId());
-        flashModel.setText("Gemini Flash 2.5");
-        modelGroup.addView(liteModel);
-        modelGroup.addView(flashModel);
-        modelOptions = modelGroup;
-        liteModelButtonId = liteModel.getId();
-        flashModelButtonId = flashModel.getId();
         String savedModel = GeminiModelPolicy.normalize(prefs.getString(
                 GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
-        modelGroup.check(GeminiModelPolicy.MODE_FLASH.equals(savedModel)
-                ? flashModel.getId() : liteModel.getId());
-        content.addView(modelGroup);
+        providerGroup.check(!savedOnline ? offlineOption.getId() :
+                GeminiModelPolicy.MODE_FLASH.equals(savedModel) ?
+                        flashOption.getId() : liteOption.getId());
+        content.addView(providerGroup);
         geminiProjectList = new LinearLayout(this);
         geminiProjectList.setOrientation(LinearLayout.VERTICAL);
         content.addView(geminiProjectList);
         refreshGeminiProjects();
-        modelGroup.setOnCheckedChangeListener((group, selectedId) -> {
-            String mode = selectedId == flashModel.getId()
-                    ? GeminiModelPolicy.MODE_FLASH : GeminiModelPolicy.MODE_LITE;
-            prefs.edit().putString(GeminiModelPolicy.PREF_MODEL, mode).apply();
-            refreshGeminiProjects();
-            status.setText("Đã chọn " + GeminiModelPolicy.modelId(mode) +
-                    ". Chỉ dùng ở lần chủ động bấm Dịch tiếp theo.");
-        });
 
         int savedPercent = Math.max(70, Math.min(110,
                 prefs.getInt(GameTranslateService.PREF_TEXT_SIZE_PERCENT, 90)));
@@ -220,7 +196,7 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(18), 0, 0);
         content.addView(status);
         providerGroup.setOnCheckedChangeListener((group, selectedId) -> {
-            boolean online = selectedId == onlineOption.getId();
+            boolean online = selectedId != offlineOption.getId();
             if (online && !hasGeminiKey()) {
                 try {
                     GeminiKeyStore.napDanhSachDongGoi(this, true);
@@ -235,13 +211,18 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
-            prefs.edit().putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
-                    online ? GameTranslateService.PROVIDER_GEMINI :
-                            GameTranslateService.PROVIDER_OFFLINE).apply();
+            SharedPreferences.Editor changes = prefs.edit()
+                    .putString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
+                            online ? GameTranslateService.PROVIDER_GEMINI :
+                                    GameTranslateService.PROVIDER_OFFLINE);
+            if (online) changes.putString(GeminiModelPolicy.PREF_MODEL,
+                    selectedId == flashOption.getId() ?
+                            GeminiModelPolicy.MODE_FLASH : GeminiModelPolicy.MODE_LITE);
+            changes.apply();
+            refreshGeminiProjects();
             status.setText(online
-                    ? "Đã chọn Gemini. Chỉ khi dùng Đúng vị trí và bấm Dịch mới gửi chữ OCR. " +
-                            "Áp dụng ngay khi dịch thủ công đang chạy."
-                    : "Đã chọn ML Kit Offline, áp dụng ngay cho chế độ thủ công.");
+                    ? "Đã chọn Gemini; chỉ gửi khi bấm ⟳ Dịch."
+                    : "Đã chọn ML Kit Offline.");
         });
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -267,17 +248,6 @@ public class MainActivity extends Activity {
             textSizeLabel.setText("CỠ CHỮ DỊCH: " + percent + "%");
         }
         refreshGeminiProjects();
-        if (modelOptions != null) {
-            SharedPreferences prefs = getSharedPreferences(
-                    GameTranslateService.PREFS_NAME, MODE_PRIVATE);
-            String mode = GeminiModelPolicy.normalize(prefs.getString(
-                    GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
-            int correctModel = GeminiModelPolicy.MODE_FLASH.equals(mode)
-                    ? flashModelButtonId : liteModelButtonId;
-            if (modelOptions.getCheckedRadioButtonId() != correctModel) {
-                modelOptions.check(correctModel);
-            }
-        }
         // Nguồn dịch có thể vừa đổi trong bảng ⚙ trên game khi app ở nền.
         // Đồng bộ radio khi mở lại app để tránh hiển thị trạng thái cũ.
         if (providerOptions != null) {
@@ -286,7 +256,10 @@ public class MainActivity extends Activity {
             boolean online = hasGeminiKey() && GameTranslateService.PROVIDER_GEMINI.equals(
                     prefs.getString(GameTranslateService.PREF_TRANSLATION_PROVIDER,
                             GameTranslateService.PROVIDER_OFFLINE));
-            int correctId = online ? onlineButtonId : offlineButtonId;
+            String model = GeminiModelPolicy.normalize(prefs.getString(
+                    GeminiModelPolicy.PREF_MODEL, GeminiModelPolicy.MODE_LITE));
+            int correctId = !online ? offlineButtonId :
+                    GeminiModelPolicy.MODE_FLASH.equals(model) ? flashButtonId : liteButtonId;
             if (providerOptions.getCheckedRadioButtonId() != correctId) {
                 providerOptions.check(correctId);
             }
