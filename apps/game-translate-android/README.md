@@ -12,9 +12,9 @@ Không sửa APK của game và không cần root.
 - Dịch **English → Vietnamese** trên thiết bị bằng ML Kit Translation. Lần dùng đầu tiên cần mạng để tải gói ngôn ngữ; các lần sau hoạt động offline với mô hình đã tải.
 - Phủ bản dịch bằng **một cửa sổ hệ thống duy nhất**, có nhiều nhãn chữ nhưng không tạo nhiều cửa sổ chồng nhau gây chặn chạm trên Android 12+.
 - Lấy khung hình nhanh rồi sao chép/thu nhỏ ảnh ở luồng nền; giảm ảnh OCR xuống 82% chiều rộng/chiều cao và quy đổi lại tọa độ.
-- Giữ nhãn dịch cũ trong lúc OCR/dịch, chỉ ẩn ngắn khoảng 110 ms trước khi lấy ảnh sạch; tránh việc xóa toàn bộ nhãn suốt thời gian OCR.
+- Giữ các nhãn dịch trên cùng `TextView` qua nhiều chu kỳ OCR, chỉ thay đổi nhãn thực sự đổi chữ/vị trí; giữ kết quả cũ khi OCR hụt một lần. Khi có nhãn, tạm ẩn khoảng 50 ms để lấy ảnh sạch (bỏ khung hình cũ trước khi chụp).
 - Quét khoảng 1,8 giây **sau khi OCR xong**, lưu cache tối đa 300 câu, tránh dịch trùng và giới hạn 4 lệnh dịch cùng lúc. Lệnh dịch treo quá 16 giây được giải phóng slot, lỗi dịch tạm nghỉ 12 giây trước khi thử lại.
-- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; không dựng lại nhãn nếu nội dung/vị trí dịch không thay đổi. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
+- Ưu tiên tối đa 12 dòng gần giữa/nửa dưới màn hình game; bỏ qua dao động tọa độ nhỏ (dưới 8dp), không xóa/tạo lại toàn bộ nhãn khi OCR nhận dạng lại. Khi OCR liên tiếp báo lỗi, tự giảm tần suất quét để tránh hao pin.
 - Có log lỗi OCR/dịch; khi gặp nhiều lỗi liên tiếp, trạng thái hiển thị trong thông báo và được ghi lại để xem trong màn hình chính khi mở lại app.
 - Hiện thông báo dịch đang chạy, có nút **Dừng**; không thu thập hoặc tải ảnh màn hình lên server riêng.
 
@@ -28,7 +28,7 @@ Không sửa APK của game và không cần root.
 - Khi điện thoại xoay ngang/dọc, app cố gắng resize luồng chụp; cần kiểm tra trên thiết bị thật.
 - ML Kit Translation English → Vietnamese dùng bản dịch trên máy, không gọi API dịch trả phí.
 - Nhãn dịch có thể che hình ảnh/nút của game, nhưng cửa sổ phủ không nhận chạm và có độ mờ 0,70 để Android 12+ cho phép chạm xuyên qua; vẫn cần kiểm tra trên Samsung A04s.
-- Khi quét định kỳ, overlay ẩn trong khoảng 110 ms để ảnh chụp không chứa chính bản dịch, nên vẫn có thể nhận thấy nhấp nháy nhẹ trên một số điện thoại.
+- Khi quét định kỳ và đã có nhãn, overlay vẫn cần ẩn khoảng 50 ms để ảnh chụp không chứa chính bản dịch. Đây là biện pháp giảm nhấp nháy, **chưa bảo đảm hết nháy 100%** trên mọi điện thoại; cần đo thực tế trên A04s.
 - Trên Android 14+, app yêu cầu **chia sẻ toàn bộ màn hình mặc định** để tọa độ chữ dịch khớp màn hình game, thay vì chia sẻ riêng một ứng dụng. Một số hãng có thể tùy chỉnh hộp thoại cấp quyền.
 
 ## Build ra APK trên Windows bằng một file `.cmd`
