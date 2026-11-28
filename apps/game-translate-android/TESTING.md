@@ -46,13 +46,16 @@ Tài liệu này mô tả các bước **phải kiểm chứng trên máy thật
 - [ ] Thanh **Cỡ chữ dịch** mặc định 90%; kéo tới 70%, 110% và trở về 90% khi overlay đang hiển thị: kích thước nhãn đổi ngay, không bắt buộc Dừng/Bắt đầu lại; cài đặt được nhớ giữa các lần mở app.
 - [ ] Kiểm tra phụ đề nổi cũng thay đổi cỡ chữ theo thanh chỉnh, và nhãn vẫn không chồng che nhau quá nhiều khi tăng cỡ.
 - [ ] Giữ trạng thái ẩn trong lúc OCR đang chạy và khi dịch trả kết quả trễ; nhãn không tự bật lại. Bấm **⟳ Dịch** khi đang ẩn: hiện nhãn và quét lại.
-- [ ] Kéo cụm hai nút sang nơi khác, chạm riêng từng nút không nhầm thao tác, xoay ngang/dọc không mất nút.
+- [ ] **Hai nút nhỏ gọn**: `⟳ Dịch` nằm trên `Ẩn/Hiện` với font 12sp, đệm 6dp ngang/4dp dọc, không che chữ `Default` hay nội dung game khi để gần góc trái; kéo cụm hai nút sang nơi khác, chạm riêng từng nút không nhầm thao tác, xoay ngang/dọc không mất nút.
 - [ ] Với màn hình game đứng yên ít nhất 30 giây: nhãn ở chế độ đúng vị trí không bị xóa/tạo lại do OCR lệch vài pixel; quay video để đo nháy chỉ lúc làm mới (khoảng 50 ms).
 - [ ] OCR không nhận ra chữ ở đúng một chu kỳ: bản dịch cũ vẫn hiển thị. Sau hai chu kỳ OCR rỗng liên tiếp, nhãn cũ được gỡ.
 - [ ] Kiểm tra nhiều nhãn dịch và khi dịch từng dòng trả kết quả khác thời điểm: nhãn đã có không bị xóa rồi tạo lại.
 - [ ] Nhãn dịch không nhấp nháy quá mức và không nhân đôi khi game đứng yên.
 - [ ] Trên màn nhiều chữ, kiểm tra hai cột thẻ **Sharp Will** / **Jumping Shot**: nhãn xuống dòng và giảm font nếu thiếu chỗ; các nhãn không che nhau quá 3dp mỗi chiều. Khi không còn diện tích đọc được, nhãn ưu tiên thấp có thể tạm ẩn.
 - [ ] Trên Samsung A04s xoay ngang, chụp màn hình trước/sau: nhãn Việt bắt đầu đúng góc trên-trái của chữ Anh (đặc biệt kiểm tra Outfits, Exclusive, Sharp Will, Unlock), không bị dịch ngang ~40 px.
+- [ ] **Truyện nhiều dòng** trên màn `Cards / Story` (ảnh phản hồi ngày 28-11): tiếng Anh thành 1–2 đoạn liên tục; lớp Việt bắt đầu từ góc trên-trái đoạn gốc, không tạo 5–10 hộp nhỏ chồng nhau. Đoạn nhiều dòng bắt đầu bằng chữ hoa vẫn được ghép, không nuốt nhãn menu (`Outfits`, `Default`, `Unlock condition`).
+- [ ] **Dịch thủ công dùng ảnh OCR đầy đủ 100% kích thước**, phụ đề tự động 82%; so sánh chữ nhỏ trên A04s, ghi nhận thời gian phản hồi và kết quả.
+- [ ] **Hàng đợi 4 slot**: đặt màn có >4 đoạn chưa cache; chỉ bấm ⟳ Dịch đúng 1 lần và đợi, tất cả đoạn ưu tiên phải lần lượt có dịch, không kẹt 4 đoạn đầu. Thử một request timeout; kết quả cũ trả muộn không ghi đè sau timeout.
 - [ ] OCR nhận 2 dòng cho lá bài: `Deal 6 damage 2 times. Draw 2 cards` → `Gây 6 sát thương 2 lần. Rút 2 lá bài.`; `Deal 10 damage. Add 2 Stab to your hand` → `Gây 10 sát thương. Thêm 2 lá Stab vào tay.`.
 - [ ] `Sharp Will`, `Jumping Shot`, `Outfits`, `Exclusive`, `Unlock` dùng thuật ngữ game; câu chưa có trong từ điển vẫn đi qua ML Kit và có thể cần sửa tiếp.
 - [ ] Đo khi màn hình game có hơn 12 dòng: ưu tiên được câu thoại quan trọng.
