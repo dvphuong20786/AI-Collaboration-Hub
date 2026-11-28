@@ -87,8 +87,8 @@ public class GameTranslateService extends Service {
     private static final String CHANNEL_ID = "game_translate_active";
     private static final int NOTIFICATION_ID = 31;
     private static final long SCAN_INTERVAL_MS = 1800;
-    // Chi giu overlay an khoang 3 khung hinh, thay vi 110 ms.
-    private static final long HIDE_BEFORE_CAPTURE_MS = 50;
+    // Cho bo ghep hinh ve it nhat vai khung sau khi an nhan, tranh OCR lai chu cu.
+    private static final long HIDE_BEFORE_CAPTURE_MS = 110;
     private static final long WAIT_FOR_NEW_FRAME_MS = 65;
     private static final int MAX_CAPTURE_ATTEMPTS = 4;
     private static final int EMPTY_OCR_GRACE_SCANS = 1;
@@ -520,16 +520,19 @@ public class GameTranslateService extends Service {
         }
         scanInProgress = true;
         final int scanId = ++frameId;
-        // Khong can an man hinh neu chua co nhan dich nao.
-        // Co nhan: an ngan de khung hinh chup khong chua chinh ban dich.
-        boolean hasVisibleLabels = overlayRoot != null && labelsVisible &&
-                !renderedLabels.isEmpty();
+        // An toan bo lop nhan truoc khi chup; khong de OCR doc lai ban dich cu.
+        boolean hasVisibleLabels = overlayRoot != null &&
+                overlayRoot.getVisibility() == View.VISIBLE &&
+                overlayRoot.getChildCount() > 0;
+        long previousTimestamp = 0L;
         if (hasVisibleLabels) {
             overlayRoot.setVisibility(View.INVISIBLE);
-            // Bo khung hinh cu (con nhan dich) khoi hang doi truoc khi cho anh sach.
+            // Rut het hang doi va nho moc timestamp cua nguon anh. Timestamp
+            // MediaProjection khong nhat thiet cung he quy chieu voi SystemClock.
             Image stale = null;
             try {
                 if (imageReader != null) stale = imageReader.acquireLatestImage();
+                if (stale != null) previousTimestamp = stale.getTimestamp();
             } catch (RuntimeException error) {
                 Log.w(TAG, "Khong bo duoc khung hinh cu truoc OCR", error);
             } finally {
@@ -542,11 +545,12 @@ public class GameTranslateService extends Service {
                 }
             }
         }
-        pendingCapture = () -> captureFrame(scanId, 0);
+        final long oldTimestamp = previousTimestamp;
+        pendingCapture = () -> captureFrame(scanId, 0, oldTimestamp);
         handler.postDelayed(pendingCapture, hasVisibleLabels ? HIDE_BEFORE_CAPTURE_MS : 0);
     }
 
-    private void captureFrame(int scanId, int attempt) {
+    private void captureFrame(int scanId, int attempt, long oldTimestamp) {
         pendingCapture = null;
         if (!running || scanId != frameId || imageReader == null) {
             finishScan(scanId);
@@ -554,16 +558,31 @@ public class GameTranslateService extends Service {
         }
         Image image = null;
         boolean failed = false;
+        boolean staleFrame = false;
         try {
             image = imageReader.acquireLatestImage();
+            if (image != null && !CaptureFrameFreshness.isFresh(
+                    oldTimestamp, image.getTimestamp())) {
+                image.close();
+                image = null;
+                staleFrame = true;
+            }
         } catch (RuntimeException error) {
+            if (image != null) {
+                try {
+                    image.close();
+                } catch (RuntimeException closeError) {
+                    Log.w(TAG, "Khong dong duoc khung hinh loi", closeError);
+                }
+                image = null;
+            }
             failed = true;
             reportOcrError(error);
         }
         if (image == null && !failed && attempt + 1 < MAX_CAPTURE_ATTEMPTS) {
-            // Sau khi xoay máy/đổi Surface, khung đầu tiên có thể chưa tới.
-            // Chờ một ít, không kết thúc lượt quét thủ công quá sớm.
-            pendingCapture = () -> captureFrame(scanId, attempt + 1);
+            // Khong OCR khung cu: doi anh moi sau khi nhan da an.
+            // Sau khi xoay may/doi Surface, khung dau tien co the chua toi.
+            pendingCapture = () -> captureFrame(scanId, attempt + 1, oldTimestamp);
             handler.postDelayed(pendingCapture, WAIT_FOR_NEW_FRAME_MS);
             return;
         }
@@ -572,7 +591,8 @@ public class GameTranslateService extends Service {
                 labelsVisible ? View.VISIBLE : View.INVISIBLE);
         if (image == null) {
             if (!failed) reportOcrError(new IllegalStateException(
-                    "Chưa nhận được khung hình từ MediaProjection"));
+                    staleFrame ? "Chưa có khung hình mới sau khi ẩn lớp dịch"
+                            : "Chưa nhận được khung hình từ MediaProjection"));
             finishScan(scanId);
             return;
         }
