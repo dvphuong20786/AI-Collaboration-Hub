@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
                 "• Lần đầu cần Wi-Fi để tải mô hình dịch.\n" +
                 "• Cần cho phép hiển thị đè và chụp toàn màn hình.\n" +
                 "• Chế độ Phụ đề nổi không nháy, kéo tiêu đề để di chuyển.\n" +
-                "• Chế độ Đúng vị trí: nhấn nút ⟳ Dịch khi muốn làm mới.\n" +
+                "• Chế độ Đúng vị trí: nhấn ⟳ Dịch để quét; nút Ẩn chữ / Hiện chữ để chơi tiếp.\n" +
                 "• Có thể dừng ở thanh thông báo.\n\n" +
                 "Tác giả: phuongdv · Liên hệ: 0855550200");
         description.setTextSize(16);
