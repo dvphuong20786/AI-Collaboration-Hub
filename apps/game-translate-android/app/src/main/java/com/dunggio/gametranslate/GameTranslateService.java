@@ -125,6 +125,7 @@ public class GameTranslateService extends Service {
     private FrameLayout overlayRoot;
     private FloatingOverlayView floatingView;
     private String translationMode = MODE_MANUAL;
+    private boolean labelsVisible = true;
     private boolean manualRefreshQueued;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -353,12 +354,30 @@ public class GameTranslateService extends Service {
 
     private void requestManualRefresh() {
         if (!running || !modelsReady || isCaptionMode()) return;
+        // Bam Dich luc dang an: hien lai nhan truoc khi quet, de doc ket qua moi.
+        if (!labelsVisible) setLabelsVisible(true);
         if (scanInProgress) {
             manualRefreshQueued = true;
             return;
         }
         handler.removeCallbacks(scanRunnable);
         handler.post(scanRunnable);
+    }
+
+    private void toggleLabelsVisibility() {
+        if (!running || isCaptionMode()) return;
+        setLabelsVisible(!labelsVisible);
+    }
+
+    private void setLabelsVisible(boolean visible) {
+        labelsVisible = visible;
+        if (overlayRoot != null) {
+            // Neu dang doi khung hinh sach, khong hien nhan truoc luc capture.
+            boolean waitingForCleanFrame = scanInProgress && pendingCapture != null;
+            overlayRoot.setVisibility(visible && !waitingForCleanFrame ?
+                    View.VISIBLE : View.INVISIBLE);
+        }
+        if (floatingView != null) floatingView.updateTranslationVisibility(visible);
     }
 
     private void createOverlay() {
@@ -374,7 +393,7 @@ public class GameTranslateService extends Service {
         }
         // Cua so nho co the keo: caption tu dong hoac nut lam moi thu cong.
         floatingView = new FloatingOverlayView(this, windowManager,
-                isCaptionMode(), this::requestManualRefresh);
+                isCaptionMode(), this::requestManualRefresh, this::toggleLabelsVisibility);
         floatingView.show();
     }
 
@@ -437,7 +456,8 @@ public class GameTranslateService extends Service {
         final int scanId = ++frameId;
         // Khong can an man hinh neu chua co nhan dich nao.
         // Co nhan: an ngan de khung hinh chup khong chua chinh ban dich.
-        boolean hasVisibleLabels = overlayRoot != null && !renderedLabels.isEmpty();
+        boolean hasVisibleLabels = overlayRoot != null && labelsVisible &&
+                !renderedLabels.isEmpty();
         if (hasVisibleLabels) {
             overlayRoot.setVisibility(View.INVISIBLE);
             // Bo khung hinh cu (con nhan dich) khoi hang doi truoc khi cho anh sach.
@@ -461,6 +481,7 @@ public class GameTranslateService extends Service {
     }
 
     private void captureFrame(int scanId) {
+        pendingCapture = null;
         if (!running || scanId != frameId || imageReader == null) {
             finishScan(scanId);
             return;
@@ -472,7 +493,8 @@ public class GameTranslateService extends Service {
             reportOcrError(error);
         } finally {
             // Khôi phục lớp phủ ngay sau acquire, không chờ OCR/dịch.
-            if (overlayRoot != null) overlayRoot.setVisibility(View.VISIBLE);
+            if (overlayRoot != null) overlayRoot.setVisibility(
+                    labelsVisible ? View.VISIBLE : View.INVISIBLE);
         }
         if (image == null) {
             finishScan(scanId);
