@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -84,9 +85,13 @@ public class MainActivity extends Activity {
     }
 
     private void updateOverlayStatus() {
-        status.setText(Settings.canDrawOverlays(this)
+        String message = Settings.canDrawOverlays(this)
                 ? "Đã có quyền hiển thị đè. Bạn có thể bắt đầu."
-                : "Chưa có quyền hiển thị đè. Bấm Bắt đầu để cấp quyền.");
+                : "Chưa có quyền hiển thị đè. Bấm Bắt đầu để cấp quyền.";
+        String error = getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                .getString(GameTranslateService.PREF_LAST_ERROR, "");
+        if (!error.isEmpty()) message += "\nLỗi gần nhất: " + error;
+        status.setText(message);
     }
 
     private void requestScreenCapture() {
@@ -100,7 +105,16 @@ public class MainActivity extends Activity {
         MediaProjectionManager manager =
                 (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         try {
-            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_CAPTURE);
+            Intent captureIntent;
+            if (Build.VERSION.SDK_INT >= 34) {
+                // Dịch đè cần tọa độ toàn màn hình, tránh chọn riêng một app
+                // khiến tọa độ OCR không khớp vị trí trên màn hình game.
+                captureIntent = manager.createScreenCaptureIntent(
+                        MediaProjectionConfig.createConfigForDefaultDisplay());
+            } else {
+                captureIntent = manager.createScreenCaptureIntent();
+            }
+            startActivityForResult(captureIntent, REQUEST_SCREEN_CAPTURE);
         } catch (RuntimeException error) {
             status.setText("Không thể yêu cầu chụp màn hình: " + error.getMessage());
         }
@@ -119,6 +133,8 @@ public class MainActivity extends Activity {
         service.putExtra(GameTranslateService.EXTRA_RESULT_CODE, resultCode);
         service.putExtra(GameTranslateService.EXTRA_RESULT_DATA, data);
         try {
+            getSharedPreferences(GameTranslateService.PREFS_NAME, MODE_PRIVATE)
+                    .edit().remove(GameTranslateService.PREF_LAST_ERROR).apply();
             startForegroundService(service);
             status.setText("Đang mở trình dịch. Hãy vào game; lần đầu cần tải mô hình bằng Wi-Fi.");
         } catch (RuntimeException error) {

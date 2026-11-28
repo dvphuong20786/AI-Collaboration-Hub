@@ -10,7 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
@@ -22,13 +24,15 @@ import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
-import android.os.Looper;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.google.mlkit.common.model.DownloadConditions;
@@ -44,50 +48,107 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Pattern;
 
 /**
- * Luồng dịch chạy có thông báo hệ thống. Ảnh chụp màn hình chỉ ở trong RAM,
- * ML Kit OCR và Translate đều xử lý local sau khi tải gói model lần đầu.
+ * Chụp màn hình với sự đồng ý của người dùng, OCR rồi dịch Anh sang Việt tại máy.
+ * Một cửa sổ phủ duy nhất tránh chặn thao tác chạm trên Android 12 trở lên.
  */
 public class GameTranslateService extends Service {
     public static final String ACTION_START = "com.dunggio.gametranslate.START";
     public static final String ACTION_STOP = "com.dunggio.gametranslate.STOP";
     public static final String EXTRA_RESULT_CODE = "projection_result_code";
     public static final String EXTRA_RESULT_DATA = "projection_result_data";
+    public static final String PREFS_NAME = "game_translate_status";
+    public static final String PREF_LAST_ERROR = "last_error";
 
+    private static final String TAG = "GameTranslateVI";
     private static final String CHANNEL_ID = "game_translate_active";
     private static final int NOTIFICATION_ID = 31;
-    private static final long SCAN_INTERVAL_MS = 1900;
-    private static final Pattern HAS_ENGLISH = Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
+    private static final long SCAN_INTERVAL_MS = 1800;
+    private static final long HIDE_BEFORE_CAPTURE_MS = 110;
+    private static final float OCR_SCALE = 0.82f;
     private static final int MAX_LINES = 12;
+    private static final int MAX_IN_FLIGHT = 4;
+    private static final int MAX_CACHED_LINES = 300;
+    private static final Pattern HAS_ENGLISH =
+            Pattern.compile(".*[A-Za-z]{2,}.*", Pattern.DOTALL);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final List<View> translationWindows = new ArrayList<>();
-    private final Map<String, String> translationCache = new HashMap<>();
+    private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "game-translate-image");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
+    private final Map<String, String> translationCache =
+            new LinkedHashMap<String, String>(MAX_CACHED_LINES, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > MAX_CACHED_LINES;
+                }
+            };
+    private final Set<String> inFlightTranslations = new HashSet<>();
+    private final List<RecognizedLine> currentLines = new ArrayList<>();
+    private final Runnable scanRunnable = this::beginScan;
+
     private WindowManager windowManager;
+    private FrameLayout overlayRoot;
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private TextRecognizer recognizer;
     private Translator translator;
+    private Runnable pendingCapture;
     private boolean running;
     private boolean modelsReady;
+    private boolean scanInProgress;
     private int captureWidth;
     private int captureHeight;
     private int captureDpi;
+    private int targetCaptureWidth;
+    private int targetCaptureHeight;
+    private int overlayWidth;
+    private int overlayHeight;
     private int frameId;
+    private int consecutiveOcrErrors;
+    private int consecutiveTranslateErrors;
 
-    private final Runnable scanRunnable = this::beginScan;
+    private static final class RecognizedLine {
+        final String original;
+        final Rect bounds;
+
+        RecognizedLine(String original, Rect bounds) {
+            this.original = original;
+            this.bounds = bounds;
+        }
+    }
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
         public void onStop() {
             handler.post(() -> {
                 if (running) stopSelf();
+            });
+        }
+
+        @Override
+        public void onCapturedContentResize(int width, int height) {
+            if (width < 1 || height < 1) return;
+            // Android 14+: thay đổi Surface trên lần quét kế tiếp, không tạo
+            // VirtualDisplay thứ hai bằng cùng một quyền MediaProjection.
+            handler.post(() -> {
+                if (!running) return;
+                targetCaptureWidth = width;
+                targetCaptureHeight = height;
             });
         }
     };
@@ -101,8 +162,8 @@ public class GameTranslateService extends Service {
                 .setSourceLanguage(TranslateLanguage.ENGLISH)
                 .setTargetLanguage(TranslateLanguage.VIETNAMESE)
                 .build());
-        NotificationManager notificationManager = getSystemService(NotificationManager.class);
-        notificationManager.createNotificationChannel(new NotificationChannel(
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(
                 CHANNEL_ID, "Dịch chữ trong game", NotificationManager.IMPORTANCE_LOW));
     }
 
@@ -113,35 +174,38 @@ public class GameTranslateService extends Service {
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(intent.getAction()) || running) return START_NOT_STICKY;
-        running = true;
-        startInForeground("Đang chuẩn bị dịch Anh → Việt...");
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
-        Intent capturePermission;
+        Intent permission;
         if (Build.VERSION.SDK_INT >= 33) {
-            capturePermission = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent.class);
+            permission = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent.class);
         } else {
-            capturePermission = intent.getParcelableExtra(EXTRA_RESULT_DATA);
+            permission = intent.getParcelableExtra(EXTRA_RESULT_DATA);
         }
-        if (resultCode != Activity.RESULT_OK || capturePermission == null ||
+        if (resultCode != Activity.RESULT_OK || permission == null ||
                 !android.provider.Settings.canDrawOverlays(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
+
+        running = true;
         try {
-            MediaProjectionManager manager = (MediaProjectionManager)
+            startInForeground("Đang chuẩn bị dịch Anh → Việt...");
+            MediaProjectionManager projectionManager = (MediaProjectionManager)
                     getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            projection = manager.getMediaProjection(resultCode, capturePermission);
+            projection = projectionManager.getMediaProjection(resultCode, permission);
             projection.registerCallback(projectionCallback, handler);
             createCapture();
+            createOverlay();
         } catch (RuntimeException error) {
-            updateNotification("Không chụp được màn hình: " + error.getMessage());
+            Log.e(TAG, "Không khởi động được chụp màn hình/lớp phủ", error);
+            rememberError("Không chụp được màn hình hoặc không mở được lớp phủ: " +
+                    error.getClass().getSimpleName());
             stopSelf();
             return START_NOT_STICKY;
         }
 
-        updateNotification("Đang tải mô hình dịch Anh → Việt (cần Wi-Fi)...");
-        // Mô hình dịch được ML Kit tải lần đầu; từ lần sau chạy không cần mạng.
+        updateNotification("Đang chuẩn bị mô hình dịch (lần đầu cần Wi-Fi)...");
         translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
                 .addOnSuccessListener(ignored -> {
                     if (!running) return;
@@ -150,8 +214,10 @@ public class GameTranslateService extends Service {
                     handler.post(scanRunnable);
                 })
                 .addOnFailureListener(error -> {
+                    Log.e(TAG, "Không tải được mô hình dịch", error);
                     if (running) {
-                        updateNotification("Không tải được mô hình dịch. Kiểm tra Wi-Fi rồi khởi động lại.");
+                        rememberError("Tải mô hình dịch thất bại. Kiểm tra Wi-Fi và thử lại.");
+                        updateNotification("Lỗi tải mô hình dịch. Kiểm tra Wi-Fi rồi thử lại.");
                         stopSelf();
                     }
                 });
@@ -159,11 +225,11 @@ public class GameTranslateService extends Service {
     }
 
     private void startInForeground(String text) {
-        Notification notification = notification(text);
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            startForeground(NOTIFICATION_ID, notification(text),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
-            startForeground(NOTIFICATION_ID, notification);
+            startForeground(NOTIFICATION_ID, notification(text));
         }
     }
 
@@ -184,6 +250,11 @@ public class GameTranslateService extends Service {
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(text));
     }
 
+    private void rememberError(String text) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit().putString(PREF_LAST_ERROR, text).apply();
+    }
+
     @SuppressWarnings("deprecation")
     private DisplayMetrics screenMetrics() {
         DisplayMetrics metrics = new DisplayMetrics();
@@ -196,164 +267,353 @@ public class GameTranslateService extends Service {
         captureWidth = metrics.widthPixels;
         captureHeight = metrics.heightPixels;
         captureDpi = metrics.densityDpi;
-        imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2);
+        targetCaptureWidth = captureWidth;
+        targetCaptureHeight = captureHeight;
+        imageReader = ImageReader.newInstance(
+                captureWidth, captureHeight, PixelFormat.RGBA_8888, 2);
         virtualDisplay = projection.createVirtualDisplay("game-translate-capture",
                 captureWidth, captureHeight, captureDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 imageReader.getSurface(), null, handler);
-    }
-
-    /** Android 14+: không tạo VirtualDisplay lần 2 trên cùng projection. */
-    private void resizeCaptureIfNeeded() {
-        DisplayMetrics metrics = screenMetrics();
-        if (captureWidth == metrics.widthPixels && captureHeight == metrics.heightPixels) return;
-        ImageReader oldReader = imageReader;
-        ImageReader newReader = ImageReader.newInstance(
-                metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2);
-        try {
-            virtualDisplay.resize(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi);
-            virtualDisplay.setSurface(newReader.getSurface());
-            imageReader = newReader;
-            captureWidth = metrics.widthPixels;
-            captureHeight = metrics.heightPixels;
-            captureDpi = metrics.densityDpi;
-        } catch (RuntimeException error) {
-            newReader.close();
-            throw error;
-        }
-        if (oldReader != null) oldReader.close();
-    }
-
-    private void beginScan() {
-        if (!running || !modelsReady) return;
-        try {
-            resizeCaptureIfNeeded();
-        } catch (RuntimeException error) {
-            stopSelf();
-            return;
-        }
-        // Ẩn bản dịch trước khi lấy ảnh để OCR không đọc ngược lớp phủ.
-        frameId++;
-        clearTranslationWindows();
-        final int currentFrame = frameId;
-        handler.postDelayed(() -> readFrame(currentFrame), 180);
-    }
-
-    private void readFrame(int currentFrame) {
-        if (!running || currentFrame != frameId || imageReader == null) return;
-        Image image = null;
-        Bitmap padded = null;
-        Bitmap screenshot = null;
-        try {
-            image = imageReader.acquireLatestImage();
-            if (image == null) {
-                scheduleNextScan();
-                return;
-            }
-            Image.Plane plane = image.getPlanes()[0];
-            ByteBuffer buffer = plane.getBuffer();
-            int stridePixels = plane.getRowStride() / plane.getPixelStride();
-            padded = Bitmap.createBitmap(stridePixels, captureHeight, Bitmap.Config.ARGB_8888);
-            buffer.rewind();
-            padded.copyPixelsFromBuffer(buffer);
-            screenshot = Bitmap.createBitmap(padded, 0, 0, captureWidth, captureHeight);
-        } catch (RuntimeException | OutOfMemoryError error) {
-            scheduleNextScan();
-            return;
-        } finally {
-            if (image != null) image.close();
-            if (padded != null) padded.recycle();
-        }
-        final Bitmap frameBitmap = screenshot;
-        recognizer.process(InputImage.fromBitmap(frameBitmap, 0))
-                .addOnSuccessListener(result -> {
-                    if (running && currentFrame == frameId) translateLines(result, currentFrame);
-                })
-                .addOnCompleteListener(task -> {
-                    frameBitmap.recycle();
-                    scheduleNextScan();
-                });
-    }
-
-    private void translateLines(Text text, int currentFrame) {
-        int count = 0;
-        for (Text.TextBlock block : text.getTextBlocks()) {
-            for (Text.Line line : block.getLines()) {
-                if (count >= MAX_LINES) return;
-                String original = line.getText().trim();
-                Rect box = line.getBoundingBox();
-                if (box == null || original.length() < 3 || original.length() > 180 ||
-                        !HAS_ENGLISH.matcher(original).matches()) continue;
-                count++;
-                String translated = translationCache.get(original);
-                if (translated != null) {
-                    showTranslatedLine(translated, box, currentFrame);
-                } else {
-                    Rect copiedBox = new Rect(box);
-                    translator.translate(original)
-                            .addOnSuccessListener(value -> {
-                                if (value == null || value.trim().isEmpty()) return;
-                                if (translationCache.size() > 400) translationCache.clear();
-                                translationCache.put(original, value);
-                                showTranslatedLine(value, copiedBox, currentFrame);
-                            });
-                }
-            }
+        if (virtualDisplay == null) {
+            throw new IllegalStateException("Không tạo được màn hình ảo để dịch");
         }
     }
 
-    private void showTranslatedLine(String translated, Rect sourceBox, int currentFrame) {
-        if (!running || currentFrame != frameId || !android.provider.Settings.canDrawOverlays(this)) return;
-        int x = Math.max(0, Math.min(captureWidth - dp(30), sourceBox.left));
-        int y = Math.max(0, Math.min(captureHeight - dp(30), sourceBox.top));
-
-        TextView label = new TextView(this);
-        label.setText(translated);
-        label.setTextColor(Color.WHITE);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        label.setPadding(dp(5), dp(3), dp(5), dp(3));
-        label.setMaxWidth(Math.max(dp(80),
-                Math.min(captureWidth - x, Math.max(sourceBox.width() + dp(85), dp(160)))));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.rgb(22, 34, 54));
-        background.setCornerRadius(dp(5));
-        label.setBackground(background);
-
+    private WindowManager.LayoutParams overlayParams(int width, int height) {
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE |
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = x;
-        params.y = y;
-        // Android 12+ giới hạn độ mờ overlay không tin cậy khi chạm xuyên qua.
-        params.alpha = 0.75f;
+        // Chỉ có MỘT cửa sổ overlay, alpha < 0.8 để Android 12+ cho chạm xuyên.
+        params.alpha = 0.70f;
+        return params;
+    }
+
+    private void createOverlay() {
+        DisplayMetrics metrics = screenMetrics();
+        overlayWidth = metrics.widthPixels;
+        overlayHeight = metrics.heightPixels;
+        overlayRoot = new FrameLayout(this);
+        overlayRoot.setClipChildren(false);
+        overlayRoot.setClipToPadding(false);
+        windowManager.addView(overlayRoot, overlayParams(overlayWidth, overlayHeight));
+    }
+
+    private void updateCaptureAndOverlaySize() {
+        DisplayMetrics metrics = screenMetrics();
+        if (overlayRoot != null &&
+                (overlayWidth != metrics.widthPixels || overlayHeight != metrics.heightPixels)) {
+            overlayWidth = metrics.widthPixels;
+            overlayHeight = metrics.heightPixels;
+            currentLines.clear();
+            overlayRoot.removeAllViews();
+            windowManager.updateViewLayout(
+                    overlayRoot, overlayParams(overlayWidth, overlayHeight));
+        }
+
+        // Trước Android 14 không có callback kích thước nội dung được chụp.
+        if (Build.VERSION.SDK_INT < 34) {
+            targetCaptureWidth = metrics.widthPixels;
+            targetCaptureHeight = metrics.heightPixels;
+        }
+        if (virtualDisplay == null || imageReader == null ||
+                targetCaptureWidth < 1 || targetCaptureHeight < 1 ||
+                (captureWidth == targetCaptureWidth && captureHeight == targetCaptureHeight)) {
+            return;
+        }
+
+        ImageReader oldReader = imageReader;
+        ImageReader newReader = ImageReader.newInstance(
+                targetCaptureWidth, targetCaptureHeight, PixelFormat.RGBA_8888, 2);
         try {
-            windowManager.addView(label, params);
-            translationWindows.add(label);
-        } catch (RuntimeException ignored) {
-            // Một số game/thiết bị không cho lớp phủ. Không làm crash game.
+            virtualDisplay.resize(targetCaptureWidth, targetCaptureHeight, metrics.densityDpi);
+            virtualDisplay.setSurface(newReader.getSurface());
+            imageReader = newReader;
+            captureWidth = targetCaptureWidth;
+            captureHeight = targetCaptureHeight;
+            captureDpi = metrics.densityDpi;
+        } catch (RuntimeException error) {
+            newReader.close();
+            throw error;
+        }
+        oldReader.close();
+    }
+
+    private void beginScan() {
+        if (!running || !modelsReady || scanInProgress) return;
+        try {
+            updateCaptureAndOverlaySize();
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Không đổi được kích thước chụp màn hình", error);
+            rememberError("Lỗi thay đổi kích thước chụp màn hình. Hãy thử lại.");
+            updateNotification("Lỗi kích thước ảnh chụp — hãy bắt đầu lại phiên dịch.");
+            stopSelf();
+            return;
+        }
+        scanInProgress = true;
+        final int scanId = ++frameId;
+        // Chỉ ẩn lớp phủ trong thời gian đợi khung hình sạch, giữ nguyên
+        // bản dịch cũ sau khi lấy ảnh; không xóa và tạo lại từng cửa sổ.
+        if (overlayRoot != null) overlayRoot.setVisibility(View.INVISIBLE);
+        pendingCapture = () -> captureFrame(scanId);
+        handler.postDelayed(pendingCapture, HIDE_BEFORE_CAPTURE_MS);
+    }
+
+    private void captureFrame(int scanId) {
+        if (!running || scanId != frameId || imageReader == null) {
+            finishScan(scanId);
+            return;
+        }
+        Image image = null;
+        try {
+            image = imageReader.acquireLatestImage();
+        } catch (RuntimeException error) {
+            reportOcrError(error);
+        } finally {
+            // Khôi phục lớp phủ ngay sau acquire, không chờ OCR/dịch.
+            if (overlayRoot != null) overlayRoot.setVisibility(View.VISIBLE);
+        }
+        if (image == null) {
+            finishScan(scanId);
+            return;
+        }
+        final Image captured = image;
+        final int sourceWidth = captureWidth;
+        final int sourceHeight = captureHeight;
+        try {
+            imageWorker.execute(() ->
+                    decodeFrameOnWorker(captured, sourceWidth, sourceHeight, scanId));
+        } catch (RejectedExecutionException error) {
+            captured.close();
+            if (running) reportOcrError(error);
+            finishScan(scanId);
         }
     }
 
-    private void clearTranslationWindows() {
-        for (View window : translationWindows) {
+    private Bitmap scaledBitmapFromImage(Image image, int width, int height) {
+        Image.Plane plane = image.getPlanes()[0];
+        int stride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        if (pixelStride != 4 || stride < width * pixelStride) {
+            throw new IllegalStateException("Định dạng buffer ảnh chụp không được hỗ trợ");
+        }
+        int paddedWidth = stride / pixelStride;
+        Bitmap padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888);
+        try {
+            ByteBuffer buffer = plane.getBuffer();
+            buffer.rewind();
+            padded.copyPixelsFromBuffer(buffer);
+            int outputWidth = Math.max(1, Math.round(width * OCR_SCALE));
+            int outputHeight = Math.max(1, Math.round(height * OCR_SCALE));
+            Bitmap small = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888);
             try {
-                windowManager.removeView(window);
-            } catch (RuntimeException ignored) {
-                // Window có thể đã bị hệ thống xóa khi mất quyền.
+                Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
+                new Canvas(small).drawBitmap(padded,
+                        new Rect(0, 0, width, height),
+                        new Rect(0, 0, outputWidth, outputHeight), filter);
+                return small;
+            } catch (RuntimeException | OutOfMemoryError error) {
+                small.recycle();
+                throw error;
+            }
+        } finally {
+            padded.recycle();
+        }
+    }
+
+    private void decodeFrameOnWorker(Image image, int width, int height, int scanId) {
+        Bitmap bitmap = null;
+        Throwable failure = null;
+        try {
+            bitmap = scaledBitmapFromImage(image, width, height);
+        } catch (RuntimeException | OutOfMemoryError error) {
+            failure = error;
+        } finally {
+            try {
+                image.close();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Lỗi đóng khung hình", error);
             }
         }
-        translationWindows.clear();
+        final Bitmap ocrBitmap = bitmap;
+        final Throwable cause = failure;
+        handler.post(() -> {
+            if (!running || scanId != frameId) {
+                if (ocrBitmap != null) ocrBitmap.recycle();
+                return;
+            }
+            if (cause != null || ocrBitmap == null) {
+                reportOcrError(cause);
+                finishScan(scanId);
+                return;
+            }
+            recognizeFrame(ocrBitmap, scanId);
+        });
     }
 
-    private void scheduleNextScan() {
+    private void recognizeFrame(Bitmap bitmap, int scanId) {
+        try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener(result -> {
+                        if (!running || scanId != frameId) return;
+                        consecutiveOcrErrors = 0;
+                        processText(result, bitmap.getWidth(), bitmap.getHeight());
+                    })
+                    .addOnFailureListener(this::reportOcrError)
+                    .addOnCompleteListener(task -> {
+                        bitmap.recycle();
+                        finishScan(scanId);
+                    });
+        } catch (RuntimeException error) {
+            bitmap.recycle();
+            reportOcrError(error);
+            finishScan(scanId);
+        }
+    }
+
+    private void reportOcrError(Throwable error) {
+        Log.w(TAG, "Lỗi OCR/chụp màn hình", error);
+        if (running && ++consecutiveOcrErrors >= 3) {
+            rememberError("OCR liên tục gặp lỗi. Khởi động lại và xem quyền chụp màn hình.");
+            updateNotification("OCR gặp lỗi. Mở lại ứng dụng để xem log/khởi động lại.");
+        }
+    }
+
+    private int lineScore(RecognizedLine line) {
+        // Ưu tiên đoạn hội thoại gần nửa dưới và phần giữa màn hình hơn HUD.
+        int dialogueBonus = line.bounds.centerY() >= overlayHeight * 0.42f ? 1000 : 0;
+        int centerPenalty = Math.abs(line.bounds.centerX() - overlayWidth / 2) / dp(10);
+        return dialogueBonus + Math.min(line.original.length(), 100) * 4 - centerPenalty;
+    }
+
+    private void processText(Text recognized, int ocrWidth, int ocrHeight) {
+        List<RecognizedLine> candidates = new ArrayList<>();
+        float scaleX = overlayWidth / (float) ocrWidth;
+        float scaleY = overlayHeight / (float) ocrHeight;
+        for (Text.TextBlock block : recognized.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                String original = line.getText().trim();
+                Rect box = line.getBoundingBox();
+                if (box == null || original.length() < 3 || original.length() > 180 ||
+                        !HAS_ENGLISH.matcher(original).matches()) continue;
+                Rect position = new Rect(
+                        Math.round(box.left * scaleX), Math.round(box.top * scaleY),
+                        Math.round(box.right * scaleX), Math.round(box.bottom * scaleY));
+                candidates.add(new RecognizedLine(original, position));
+            }
+        }
+        candidates.sort(Comparator.comparingInt(this::lineScore).reversed());
+        currentLines.clear();
+        currentLines.addAll(candidates.subList(0, Math.min(MAX_LINES, candidates.size())));
+        refreshOverlay();
+
+        for (RecognizedLine line : currentLines) {
+            String original = line.original;
+            if (translationCache.containsKey(original) ||
+                    inFlightTranslations.contains(original) ||
+                    inFlightTranslations.size() >= MAX_IN_FLIGHT) continue;
+            requestTranslation(original);
+        }
+    }
+
+    private void requestTranslation(String original) {
+        inFlightTranslations.add(original);
+        try {
+            translator.translate(original)
+                    .addOnSuccessListener(value -> {
+                        if (!running || value == null || value.trim().isEmpty()) return;
+                        consecutiveTranslateErrors = 0;
+                        translationCache.put(original, value.trim());
+                        if (containsCurrentLine(original)) refreshOverlay();
+                    })
+                    .addOnFailureListener(error -> {
+                        Log.w(TAG, "Không dịch được: " + original, error);
+                        if (running && ++consecutiveTranslateErrors >= 3) {
+                            rememberError("Mô hình dịch liên tục báo lỗi. Hãy thử khởi động lại.");
+                            updateNotification("Dịch gặp lỗi. Kiểm tra mô hình và thử khởi động lại.");
+                        }
+                    })
+                    .addOnCompleteListener(task -> inFlightTranslations.remove(original));
+        } catch (RuntimeException error) {
+            inFlightTranslations.remove(original);
+            Log.w(TAG, "Lỗi gọi ML Kit Translation", error);
+        }
+    }
+
+    private boolean containsCurrentLine(String original) {
+        for (RecognizedLine line : currentLines) {
+            if (original.equals(line.original)) return true;
+        }
+        return false;
+    }
+
+    private void refreshOverlay() {
+        if (overlayRoot == null) return;
+        overlayRoot.removeAllViews();
+        List<Rect> occupied = new ArrayList<>();
+        for (RecognizedLine line : currentLines) {
+            String translated = translationCache.get(line.original);
+            if (translated == null || translated.isEmpty()) continue;
+
+            TextView label = new TextView(this);
+            label.setText(translated);
+            label.setTextColor(Color.WHITE);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            label.setMaxLines(4);
+            label.setPadding(dp(5), dp(3), dp(5), dp(3));
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(Color.rgb(22, 34, 54));
+            background.setCornerRadius(dp(5));
+            label.setBackground(background);
+
+            int x = Math.max(0, Math.min(overlayWidth - dp(84), line.bounds.left));
+            int availableWidth = Math.max(1, overlayWidth - x - dp(4));
+            int wantedWidth = Math.max(dp(160), line.bounds.width() + dp(80));
+            int width = Math.min(availableWidth, wantedWidth);
+            label.setMaxWidth(width);
+            label.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int labelWidth = label.getMeasuredWidth();
+            int labelHeight = label.getMeasuredHeight();
+            int y = Math.max(0, Math.min(overlayHeight - labelHeight, line.bounds.top));
+
+            // Các nhãn nằm chung một cửa sổ nhưng cố gắng tránh đè lên nhau.
+            for (int attempt = 0; attempt < occupied.size() + 1; attempt++) {
+                Rect next = new Rect(x, y, x + labelWidth, y + labelHeight);
+                Rect collision = null;
+                for (Rect placed : occupied) {
+                    if (Rect.intersects(next, placed)) {
+                        collision = placed;
+                        break;
+                    }
+                }
+                if (collision == null) break;
+                int below = collision.bottom + dp(2);
+                int above = collision.top - labelHeight - dp(2);
+                if (below + labelHeight <= overlayHeight) y = below;
+                else if (above >= 0) y = above;
+                else break;
+            }
+            occupied.add(new Rect(x, y, x + labelWidth, y + labelHeight));
+            FrameLayout.LayoutParams childParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
+            childParams.leftMargin = x;
+            childParams.topMargin = y;
+            overlayRoot.addView(label, childParams);
+        }
+    }
+
+    private void finishScan(int scanId) {
+        if (scanId != frameId) return;
+        scanInProgress = false;
+        if (!running || !modelsReady) return;
         handler.removeCallbacks(scanRunnable);
-        if (running && modelsReady) handler.postDelayed(scanRunnable, SCAN_INTERVAL_MS);
+        handler.postDelayed(scanRunnable, SCAN_INTERVAL_MS);
     }
 
     private int dp(float value) {
@@ -361,17 +621,25 @@ public class GameTranslateService extends Service {
     }
 
     @Override
-    public void onTaskRemoved(Intent rootIntent) {
-        // Service chạy qua thông báo, không tự dừng chỉ vì Activity bị đóng.
-        super.onTaskRemoved(rootIntent);
+    public IBinder onBind(Intent intent) {
+        return null;
     }
 
     @Override
     public void onDestroy() {
         running = false;
         frameId++;
-        handler.removeCallbacksAndMessages(null);
-        clearTranslationWindows();
+        handler.removeCallbacks(scanRunnable);
+        if (pendingCapture != null) handler.removeCallbacks(pendingCapture);
+        imageWorker.shutdownNow();
+        if (overlayRoot != null) {
+            try {
+                windowManager.removeView(overlayRoot);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Không tháo được lớp phủ", error);
+            }
+            overlayRoot = null;
+        }
         if (virtualDisplay != null) {
             virtualDisplay.release();
             virtualDisplay = null;
@@ -388,10 +656,5 @@ public class GameTranslateService extends Service {
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
         super.onDestroy();
-    }
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
     }
 }

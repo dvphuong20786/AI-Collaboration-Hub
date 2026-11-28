@@ -14,19 +14,19 @@ echo   GameTranslate VI - Build APK Android tren Windows
 echo ========================================================
 echo.
 
-rem JDK 17 trở lên: ưu tiên JAVA_HOME, kế đến Java đi kèm Android Studio.
-if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" goto :da_co_java
-if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe" (
-    set "JAVA_HOME=%ProgramFiles%\Android\Android Studio\jbr"
-    goto :da_co_java
+rem Gradle 8.9 chay duoc voi JDK 17 den 22 (JDK 23 can Gradle moi hon).
+set "JAVAC_BIN="
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" set "JAVAC_BIN=%JAVA_HOME%\bin\javac.exe"
+if not defined JAVAC_BIN if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe" set "JAVAC_BIN=%ProgramFiles%\Android\Android Studio\jbr\bin\javac.exe"
+if not defined JAVAC_BIN for /f "delims=" %%J in ('where javac 2^>nul') do if not defined JAVAC_BIN set "JAVAC_BIN=%%J"
+if not defined JAVAC_BIN (
+    echo [LOI] Khong tim thay JDK. Hay cai Android Studio co JDK 17 tro len.
+    goto :that_bai
 )
-where javac >nul 2>nul
-if not errorlevel 1 goto :da_co_java
-echo [LOI] Khong tim thay JDK. Hay cai Android Studio co JDK 17 tro len.
-goto :that_bai
-
-:da_co_java
-echo [OK] Da tim thay Java/JDK.
+for %%J in ("%JAVAC_BIN%") do for %%D in ("%%~dpJ..") do set "JAVA_HOME=%%~fD"
+powershell -NoProfile -Command "$raw=(& $env:JAVAC_BIN -version 2>&1 | Out-String).Trim(); if ($raw -notmatch 'javac\s+(\d+)') { Write-Host '[LOI] Khong xac dinh duoc phien ban JDK'; exit 1 }; $major=[int]$Matches[1]; Write-Host ('[INFO] '+$raw); if ($major -lt 17 -or $major -gt 22) { Write-Host '[LOI] Gradle 8.9 can JDK trong khoang 17 den 22; khuyen dung JDK 17'; exit 1 }"
+if errorlevel 1 goto :that_bai
+echo [OK] JAVA_HOME: %JAVA_HOME%
 
 rem SDK mặc định của Android Studio trên Windows nằm trong LocalAppData.
 if defined ANDROID_HOME if exist "%ANDROID_HOME%\platforms\android-35\android.jar" goto :da_co_sdk
@@ -45,6 +45,13 @@ goto :that_bai
 :da_co_sdk
 set "ANDROID_SDK_ROOT=%ANDROID_HOME%"
 echo [OK] Android SDK: %ANDROID_HOME%
+set "HAS_BUILD_TOOLS="
+for /d %%D in ("%ANDROID_HOME%\build-tools\*") do if exist "%%~fD\aapt2.exe" set "HAS_BUILD_TOOLS=1"
+if not defined HAS_BUILD_TOOLS (
+    echo [LOI] Chua co Android SDK Build-Tools.
+    echo Mo Android Studio ^> Tools ^> SDK Manager ^> SDK Tools va cai Android SDK Build-Tools.
+    goto :that_bai
+)
 
 rem Dùng Gradle wrapper nếu được thêm sau; còn lại cố định bản Gradle 8.9.
 if exist "%~dp0gradlew.bat" (
@@ -61,7 +68,7 @@ if errorlevel 1 goto :loi_gradle
 
 echo [INFO] Chua co Gradle. Dang tai Gradle 8.9 tu services.gradle.org...
 echo        Lan dau can Internet. Cac lan sau khong phai tai lai.
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $thuMuc=$env:GRADLE_DIR; $tepZip=Join-Path $thuMuc 'gradle-8.9-bin.zip'; $tepBam=Join-Path $thuMuc 'gradle-8.9-bin.zip.sha256'; if (!(Test-Path $tepZip)) { Invoke-WebRequest 'https://services.gradle.org/distributions/gradle-8.9-bin.zip' -OutFile $tepZip }; Invoke-WebRequest 'https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256' -OutFile $tepBam; $bamMongDoi=((Get-Content $tepBam -Raw).Trim() -split '\s+')[0].ToLower(); $bamThucTe=(Get-FileHash $tepZip -Algorithm SHA256).Hash.ToLower(); if ($bamMongDoi -ne $bamThucTe) { throw 'SHA256 Gradle khong khop, dung build.' }; Expand-Archive -Path $tepZip -DestinationPath $thuMuc -Force"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $thuMuc=$env:GRADLE_DIR; $tepZip=Join-Path $thuMuc 'gradle-8.9-bin.zip'; $tepBam=Join-Path $thuMuc 'gradle-8.9-bin.zip.sha256'; if (!(Test-Path $tepZip)) { Invoke-WebRequest 'https://services.gradle.org/distributions/gradle-8.9-bin.zip' -OutFile $tepZip }; Invoke-WebRequest 'https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256' -OutFile $tepBam; $bamMongDoi=((Get-Content $tepBam -Raw).Trim() -split '\s+')[0].ToLower(); $bamThucTe=(Get-FileHash $tepZip -Algorithm SHA256).Hash.ToLower(); if ($bamMongDoi -ne $bamThucTe) { Remove-Item -LiteralPath $tepZip -Force; throw 'SHA256 Gradle khong khop, can tai lai.' }; Expand-Archive -Path $tepZip -DestinationPath $thuMuc -Force"
 if errorlevel 1 goto :loi_gradle
 if not exist "%GRADLE_BIN%" goto :loi_gradle
 
